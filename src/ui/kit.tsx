@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { play, playing } from '../core/audio'
 import { hasClip } from '../core/content'
+import { writeError } from '../core/log'
 import { settings, strokesOf } from '../core/store'
 import type { Tok } from '../core/types'
 import { SHOW_HELP, t, type StringKey } from '../strings'
@@ -50,9 +51,9 @@ export function Page({ title, aside, narrow, children }: Kids & { title: string;
 export function Section({ title, aside, children }: Kids & { title?: ComponentChildren; aside?: ComponentChildren }) {
   return <section class="stack tight">{(title || aside) && <header class="cluster spread"><h2>{title}</h2>{aside}</header>}{children}</section>
 }
-/** `foot` stays at the bottom while the content scrolls. */
+/** `foot` stays at the bottom while the content scrolls. The line for "not saved" is always there, so that nothing moves when it is needed. */
 export function FullScreen({ title, onClose, right, foot, children }: Kids & { title?: ComponentChildren; onClose: () => void; right?: ComponentChildren; foot?: ComponentChildren }) {
-  return <div class="full"><header class="topbar"><Button kind="quiet" icon="close" label={t('common.close')} onClick={() => { settle(); onClose() }} /><div class="grow">{title}</div>{right}</header><div class="body">{children}</div>{foot && <div class="foot">{foot}</div>}</div>
+  return <div class="full"><header class="topbar"><Button kind="quiet" icon="close" label={t('common.close')} onClick={() => { settle(); onClose() }} /><div class="grow">{title}</div>{right}</header><p class="alert" role="alert">{writeError.value && t('app.saveFailed', { error: writeError.value })}</p><div class="body">{children}</div>{foot && <div class="foot">{foot}</div>}</div>
 }
 export const Panel = ({ children }: Kids) => <div class="panel">{children}</div>
 export const Stack = ({ gap, children }: Kids & { gap?: 'tight' | 'loose' }) => <div class={cx('stack', gap)}>{children}</div>

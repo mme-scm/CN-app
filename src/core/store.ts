@@ -20,8 +20,16 @@ export function startClock() {
 }
 export const strokesOf = (ch: string) => library.value?.strokes.get(ch) ?? null
 
+/** Null while the app is not connected. Material and history on the device work without it. */
 export const repo = signal<Repo | null>(null)
-export async function loadRepo() { repo.value = (await getMeta<Repo>('repo')) ?? null }
+/**
+ * The connection being set up. It becomes the app's repository only once the history is back, so an interrupted
+ * setup goes on at the next launch instead of letting her study on empty progress.
+ */
+export const PENDING = 'setup-repo'
+/** The connection screen is open; it stays open until setup is complete, although the material arrives before the history. */
+export const connecting = signal(false)
+export async function loadRepo() { repo.value = (await getMeta<Repo>('repo')) ?? null; connecting.value = !repo.value && !!(await getMeta<Repo>(PENDING)) }
 export async function saveRepo(r: Repo | null) { if (r) await setMeta('repo', r); else await delMeta('repo'); repo.value = r }
 
 export const setSetting = (key: string, value: unknown) => append({ k: 'set', key, value })

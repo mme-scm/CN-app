@@ -2,7 +2,7 @@ import { signal } from '@preact/signals'
 import { getMeta, setMeta } from './db'
 import { errorText } from './errors'
 import { fileSha, GitHubError, listTree, readBlob, writeProgress, type Repo } from './github'
-import { deviceId, events, isEvent, merge, onAppend } from './log'
+import { deviceId, events, isEvent, merge, onAppend, sortEvents } from './log'
 import { DAY } from './time'
 import type { LogEvent } from './types'
 
@@ -41,41 +41,75 @@ export function group(all: LogEvent[], device: string): Map<string, LogEvent[]> 
 /** What was written must still be here, in front of what is new. If not, this device has lost events that the backup holds. */
 const intact = (cur: Cursor, path: string, e: LogEvent[] = []) => { const c = cur.files[path]; return !c || e[c.n - 1]?.id === c.end }
 
+const notes = async () => (await getMeta<Cursor>(KEY)) ?? { files: {}, last: null }
+
+/** Backup and restore both use the notes above and below, so only one of them runs at a time. */
+let lock: Promise<unknown> = Promise.resolve()
+function alone<T>(f: () => Promise<T>): Promise<T> { const p = lock.then(f); lock = p.catch(() => {}); return p }
+
+/** Ids that came from another device's folder; that folder already holds them. */
+const restoredIds = new Set<string>()
+export async function loadRestoredIds() { for (const id of (await getMeta<string[]>('restored')) ?? []) restoredIds.add(id) }
+/** Folders of other devices as they were read: file path -> blob sha. */
+const readFiles = async () => (await getMeta<Record<string, string>>('restored-files')) ?? {}
+
+/** The repository whose content was compared with the notes in this launch. */
+let compared = ''
+const nameOf = (r: Repo) => `${r.owner}/${r.repo}`
+/** Forget what is noted as backed up but is not in this repository: it is another one, or files were deleted or set back. */
+async function compare(repo: Repo, cur: Cursor, list: { path: string; sha: string }[]) {
+  const there = new Map(list.map((f) => [f.path, f.sha]))
+  for (const [p, c] of Object.entries(cur.files)) if (there.get(p) !== c.sha) delete cur.files[p]
+  await setMeta(KEY, cur)
+  // Which event came from which file is not known. Written twice does no harm: merging is by id.
+  if (Object.keys(await readFiles()).some((p) => !there.has(p))) { restoredIds.clear(); await setMeta('restored', []); await setMeta('restored-files', {}) }
+  compared = nameOf(repo)
+}
+
+/** Files that do not hold everything yet. */
+const unwritten = (cur: Cursor, dev: string) => [...group(events.value.filter((e) => !restoredIds.has(e.id)), dev)].filter(([p, e]) => cur.files[p]?.n !== e.length || !intact(cur, p, e))
+const show = (cur: Cursor, dev: string, status: 'off' | 'idle' | 'busy' | 'error', error: string | null = null) => {
+  backupState.value = { status, pending: unwritten(cur, dev).reduce((t, [p, e]) => t + Math.max(0, e.length - (cur.files[p]?.n ?? 0)), 0), last: cur.last, error }
+}
+
 let running: Promise<void> | null = null
 let again = false
+let target: Repo | null = null
 
-/** Write everything not yet backed up. Safe to call at any time; calls are serialised. */
+/** Write everything not yet backed up. Safe to call at any time; calls are serialised, and the last repository or token given counts. */
 export function backupNow(repo: Repo | null): Promise<void> {
-  if (!repo) return Promise.resolve()
+  target = repo
   if (running) { again = true; return running }
-  running = (async () => {
-    do { again = false; await run(repo) } while (again)
-  })().finally(() => { running = null })
+  running = alone(async () => {
+    do { again = false; if (target) await run(target); else show(await notes(), await deviceId(), 'off') } while (again)
+  }).finally(() => { running = null })
   return running
 }
 
 async function run(repo: Repo) {
-  const dev = await deviceId()
-  const cur = (await getMeta<Cursor>(KEY)) ?? { files: {}, last: null }
-  const own = group(events.value.filter((e) => !restoredIds.has(e.id)), dev)
-  const todo = [...own].filter(([p, e]) => cur.files[p]?.n !== e.length || !intact(cur, p, e))
-  const pending = () => todo.reduce((t, [p, e]) => t + Math.max(0, e.length - (cur.files[p]?.n ?? 0)), 0)
-  backupState.value = { status: todo.length ? 'busy' : 'idle', pending: pending(), last: cur.last, error: null }
+  const dev = await deviceId(), cur = await notes()
+  let todo = unwritten(cur, dev)
+  show(cur, dev, todo.length ? 'busy' : 'idle')
   try {
-    for (const [path, ev] of todo) {
-      const text = toLines(ev)
+    if (compared !== nameOf(repo)) { await compare(repo, cur, await listTree(repo, 'progress')); todo = unwritten(cur, dev); show(cur, dev, todo.length ? 'busy' : 'idle') }
+    for (const [path, own] of todo) {
+      let ev = own
       let sha = intact(cur, path, ev) ? cur.files[path]?.sha ?? null : null // null makes GitHub refuse, so the two are merged below
       for (let attempt = 0; ; attempt++) {
-        try { sha = await writeProgress(repo, path, text, sha, `progress ${path.slice(9)} (${ev.length})`); break } catch (e) {
+        try { sha = await writeProgress(repo, path, toLines(ev), sha, `progress ${path.slice(9)} (${ev.length})`); break } catch (e) {
           if (!(e instanceof GitHubError) || ![409, 422].includes(e.status) || attempt >= 4) throw e
           await new Promise((r) => setTimeout(r, 300 * 2 ** attempt))
-          // Someone else moved the branch, or our sha is stale: never drop what is already there.
+          // Someone else moved the branch, or our sha is stale: never drop what is already there, not even until the next write.
           const remote = await fileSha(repo, path)
           if (remote && remote !== sha) {
-            const theirs = fromLines(await readBlob(repo, remote))
-            const have = new Set(ev.map((x) => x.id))
-            const extra = theirs.filter((x) => !have.has(x.id))
-            if (extra.length) { await merge(extra); again = true }
+            const have = new Set(ev.map((x) => x.id)), extra = fromLines(await readBlob(repo, remote)).filter((x) => !have.has(x.id))
+            if (extra.length) {
+              await merge(extra)
+              // They are in this device's own file, so it is the one that keeps them.
+              for (const x of extra) restoredIds.delete(x.id)
+              await setMeta('restored', [...restoredIds])
+              ev = sortEvents(ev.concat(extra))
+            }
           }
           sha = remote
         }
@@ -84,41 +118,57 @@ async function run(repo: Repo) {
       cur.last = Date.now()
       await setMeta(KEY, cur)
     }
-    backupState.value = { status: 'idle', pending: 0, last: cur.last, error: null }
+    show(cur, dev, 'idle')
   } catch (e) {
-    backupState.value = { status: 'error', pending: pending(), last: cur.last, error: errorText(e) }
+    // Offline with nothing to write: the repository is looked at another time.
+    if (!todo.length && e instanceof GitHubError && e.code === 'offline') return
+    show(cur, dev, 'error', errorText(e))
   }
 }
 
-/** Ids that came from another device's folder; that folder already holds them. */
-const restoredIds = new Set<string>()
-export async function loadRestoredIds() { for (const id of (await getMeta<string[]>('restored')) ?? []) restoredIds.add(id) }
-
 /** Fetch every backup in the repository and merge it. Returns the number of events added. */
-export async function restore(repo: Repo, onProgress?: (done: number, total: number) => void): Promise<number> {
-  const dev = await deviceId()
-  const seen = (await getMeta<Record<string, string>>('restored-files')) ?? {}
-  const cur = (await getMeta<Cursor>(KEY)) ?? { files: {}, last: null }
-  const own = group(events.value.filter((e) => !restoredIds.has(e.id)), dev)
-  const isOwn = (path: string) => path.startsWith(`progress/${dev}/`)
-  const files = (await listTree(repo, 'progress')).filter((f) => f.path.endsWith('.jsonl') && !(isOwn(f.path) ? cur.files[f.path]?.sha === f.sha && intact(cur, f.path, own.get(f.path)) : seen[f.path] === f.sha))
-  let added = 0, done = 0
-  const next = files.values()
-  await Promise.all(Array.from({ length: 6 }, async () => {
-    for (const f of next) {
-      const ev = fromLines(await readBlob(repo, f.sha))
-      // Not what this device backs up itself: if two devices each left an event to the other's folder, it would be gone.
-      const mine = new Set(events.value.map((e) => e.id))
-      if (!isOwn(f.path)) for (const e of ev) if (!mine.has(e.id)) restoredIds.add(e.id)
-      const n = await merge(ev)
-      added += n
-      seen[f.path] = f.sha
-      onProgress?.(++done, files.length)
-    }
-  }))
-  // If the app dies before this line, the worst case is that some events are backed up twice; merging is by id.
-  if (files.length) { await setMeta('restored', [...restoredIds]); await setMeta('restored-files', seen) }
-  return added
+export function restore(repo: Repo, onProgress?: (done: number, total: number) => void): Promise<number> {
+  return alone(async () => {
+    const dev = await deviceId(), cur = await notes(), list = await listTree(repo, 'progress')
+    await compare(repo, cur, list)
+    const seen = await readFiles()
+    const own = group(events.value.filter((e) => !restoredIds.has(e.id)), dev)
+    const isOwn = (path: string) => path.startsWith(`progress/${dev}/`)
+    const files = list.filter((f) => f.path.endsWith('.jsonl') && !(isOwn(f.path) ? cur.files[f.path]?.sha === f.sha && intact(cur, f.path, own.get(f.path)) : seen[f.path] === f.sha))
+    let added = 0, done = 0
+    const failed: unknown[] = [], next = files.values()
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      for (const f of next) {
+        try {
+          const ev = fromLines(await readBlob(repo, f.sha))
+          // Not what this device backs up itself: if two devices each left an event to the other's folder, it would be gone.
+          const mine = new Set(events.value.map((e) => e.id))
+          if (!isOwn(f.path)) for (const e of ev) if (!mine.has(e.id)) restoredIds.add(e.id)
+          const n = await merge(ev)
+          added += n
+          seen[f.path] = f.sha
+          done++
+        } catch (e) { failed.push(e) }
+        if (failed.length) return // the others finish the file they have begun, and nothing reports progress any more
+        onProgress?.(done, files.length)
+      }
+    }))
+    // If the app dies before or between these lines, the worst case is that some events are backed up twice; merging is by id.
+    if (done) { await setMeta('restored-files', seen); await setMeta('restored', [...restoredIds]) }
+    if (failed.length) throw failed[0]
+    return added
+  })
+}
+
+/** A token that can only read would let everything work except the backup. Leaves one small file in this device's folder. */
+export async function checkWrite(repo: Repo): Promise<void> {
+  const path = `progress/${await deviceId()}/setup.txt`
+  try { await writeProgress(repo, path, 'ok\n', null, 'progress: connection') } catch (e) {
+    // Refused because the file is there from an earlier time, which means that writing is allowed.
+    if (e instanceof GitHubError && [409, 422].includes(e.status) && (await fileSha(repo, path))) return
+    // The caller has just read from this repository, so it exists: some tokens get 404 where others get 403.
+    throw e instanceof GitHubError && e.status === 404 ? new GitHubError(404, path, 'denied') : e
+  }
 }
 
 /** Back up shortly after activity, when the app goes to the background, and when the network returns. */

@@ -7,7 +7,7 @@ Static Preact app. No server. All study material comes at run time from a privat
 1. **No textbook content** in code, tests, fixtures, comments, docs or commit messages: no words lists, sentences, glosses, audio, page images. Tests use `tests/fixtures/library.ts` (invented material). `npm run leak-check` enforces this.
 2. **The log is the only truth.** Anything worth remembering is an event (`src/core/types.ts`) written with `append()`. Screens read `state`, `settings`, `deck` (`src/core/store.ts`), which are replays of the log. Never store derived progress.
 3. **Times and tones are data, not judgements.** No streaks, points, praise, leaderboards, pronunciation scores, or backlog counts. Never show how many reviews are overdue. Say what happened ("wrong tone: you chose 2–4, it is 2–3"), not how she should feel.
-4. **Works offline.** Only `github.ts` uses the network. Every screen must work without audio: hide or explain, never break.
+4. **Works offline**, and without a connection to the repository once material is on the device (`repo.value` is null then). Only `github.ts` uses the network. Every screen must work without audio: hide or explain, never break.
 5. Writes to GitHub go only under `progress/` (`writeProgress` enforces it).
 6. Runtime dependencies stay at four: preact, @preact/signals, idb, ts-fsrs. Ask before adding one.
 

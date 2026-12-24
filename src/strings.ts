@@ -14,6 +14,7 @@ export const STRINGS = {
   'app.name': 'Mandarin study',
   'app.nav': 'Main',
   'app.saveFailed': 'Not saved: {error}',
+  'app.notConnected': 'Not connected: no backup',
   'app.startFailed': 'Start failed: {error}',
 
   // common
@@ -54,10 +55,12 @@ export const STRINGS = {
 
   // errors (github, content, backup)
   'error.auth': 'Token rejected',
+  'error.denied': 'Token needs Contents: read and write',
   'error.notFound': 'Repository or file not found',
   'error.offline': 'Offline',
   'error.rate': 'GitHub limit reached',
   'error.damaged': 'Damaged download',
+  'error.full': 'Storage full',
   'error.appTooOld': 'Update needed: reopen the app',
   'error.other': 'Error: {detail}',
 
@@ -124,7 +127,6 @@ export const STRINGS = {
   'setup.connect': 'Connect',
   'setup.checking': 'Checking',
   'setup.missing': 'Missing: {field}',
-  'setup.denied': 'Token needs Contents: read and write',
   'setup.notFound': 'Repository not found with this token',
   'setup.noMaterial': 'No material in this repository',
   'setup.download': 'Download',
@@ -135,6 +137,8 @@ export const STRINGS = {
   'setup.files': '{done} / {total} files',
   'setup.edit': 'Edit connection',
   'setup.skip': 'Start without the backup',
+  'setup.keep': 'Use the stored material',
+  'setup.later': 'Not now',
   'setup.createToken': 'Create an access token',
 
   // lessons
@@ -348,6 +352,10 @@ export const STRINGS = {
   'settings.repository': 'Repository',
   'settings.repoName': '{owner}/{repo}',
   'settings.disconnect': 'Disconnect',
+  'settings.newToken': 'New token',
+  'settings.saveToken': 'Check and save',
+  'settings.tokenSaved': 'Token saved',
+  'settings.notConnected': 'Not connected',
   'settings.keeps': 'History stays on this device',
   'settings.credits': 'Credits',
   'settings.creditStrokes': 'Stroke order and outlines: 中華民國教育部《國字標準字體筆順學習網》 https://stroke-order.learningweb.moe.edu.tw/ · CC BY-NC-ND 3.0 TW · taiwan-strokes',
@@ -398,6 +406,8 @@ export const STRINGS = {
   'help.setup.busy': 'Keep the app open. If this is interrupted, it continues the next time the app is opened.',
   'help.setup.downloadFailed': 'Files already downloaded are kept. If a file is damaged each time, it has to be published again.',
   'help.setup.restoreFailed': 'Your earlier answers are unchanged on GitHub.',
+  'help.setup.keep': 'The new version cannot be downloaded now. The one on this device keeps working, and the app tries again at every start.',
+  'help.setup.later': 'The material and history on this device keep working. Nothing is backed up until the app is connected, in Settings under Repository.',
   'help.setup.skip': 'You start with empty progress on this device. The history stays on GitHub and can be restored later in Settings, under Backup.',
 
   // lessons
@@ -468,10 +478,10 @@ export const STRINGS = {
 
   // settings
   'help.settings.backup': 'Backups run while you study and when you leave the app. Restoring only adds what is missing here.',
-  'help.settings.newToken': 'To enter a new token, disconnect under Repository and connect again.',
+  'help.settings.newToken': 'Enter a new token below, under Repository. The answers so far are safe on this device.',
   'help.settings.audio': 'How many words and sentences have a recording.',
   'help.settings.export': 'The log holds everything recorded. The cards file names the word and skill behind each Anki card number.',
-  'help.settings.disconnect': 'Only the token is removed. The material stays here and the backup stays on GitHub.',
+  'help.settings.disconnect': 'Only the token is removed. The app keeps working with the material on this device, but nothing is backed up until it is connected again.',
   'help.setting.cardMinutes': 'Flashcards stop here. Other activities do not count.',
   'help.setting.newPerDay': 'Each word brings up to three cards, on different days.',
   'help.setting.reviewsPerDay': 'The rest wait for the following days.',

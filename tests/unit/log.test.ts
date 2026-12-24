@@ -66,12 +66,33 @@ describe('append', () => {
     expect(new Set(all.map((e) => e.id)).size).toBe(5)
   })
 
+  it('a clock that was ahead once does not freeze settings after it was corrected', async () => {
+    const { replay } = await import('../../src/core/state'), set = (value: number, on: boolean) => [{ k: 'set', key: 'newPerDay', value }, { k: 'unlock', vol: 1, lesson: 2, on }] as const
+    vi.setSystemTime(T0 + 30 * 86_400_000); const a = await boot(idb); await a.append(...set(20, true))
+    vi.setSystemTime(T0); const b = await boot(idb); await b.append(...set(5, false))
+    const s = replay((await boot(idb)).events.value); expect(s.settings.newPerDay).toBe(5); expect([...s.unlocked]).toEqual([])
+    expect(b.events.value.map((e) => e.t)).toEqual([T0 + 30 * 86_400_000, T0 + 30 * 86_400_000, T0, T0]) // the real clock is what is recorded
+    // the same when the later ids come from a backup
+    const c = await boot(new IDBFactory()); await c.merge(a.events.value); await c.append(...set(7, false)); expect(replay(c.events.value).settings.newPerDay).toBe(7)
+  })
+
+  it('no stored id, however odd, keeps new events from sorting last', async () => {
+    const odd = (id: string) => ({ ...time(1), id, t: T0, tz: 0 }) as LogEvent
+    for (const id of ['1uilo000000000000', '01jqzzzzzzzzzzzzz']) {
+      const a = await boot(new IDBFactory()); await a.merge([odd(id)]); await a.append(time(2)); await a.append(time(3))
+      expect(a.events.value.map((e) => (e as { ms: number }).ms), id).toEqual([1, 2, 3])
+    }
+    // The largest number has no successor: that one event stays last, the others keep their order.
+    const a = await boot(new IDBFactory()); await a.merge([odd('zzzzzzzzzzzzzzzzz')]); await a.append(time(2)); await a.append(time(3))
+    expect(a.events.value.map((e) => (e as { ms: number }).ms)).toEqual([2, 3, 1])
+  })
+
   it('events that could not be saved are saved with the next ones, and the warning stays until then', async () => {
     const a = await boot(idb)
     await a.append(time(1))
     const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('disk full', 'QuotaExceededError') })
     await expect(a.append(time(2))).rejects.toThrow()
-    expect(a.writeError.value).toMatch(/QuotaExceeded|disk full/)
+    expect(a.writeError.value).toBe('Storage full')
     expect(a.events.value).toHaveLength(2)
     put.mockRestore()
     await a.append(time(3))

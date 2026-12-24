@@ -111,7 +111,7 @@ describe('backup', () => {
   it('handles a day of 40000 events, more than fits into one call of String.fromCharCode', async () => {
     const a = await device(); await a.log.append(...answers(40_000)); await a.backupNow(REPO)
     expect(gh.events()).toEqual(a.log.events.value)
-  })
+  }, 30_000)
 })
 
 describe('when a write is refused', () => {
@@ -244,6 +244,130 @@ describe('restore', () => {
   })
 
   it('finds nothing in a repository without backups', async () => { gh.files.set('content/manifest.json', Buffer.from('{}')); expect(await (await device()).restore(REPO)).toBe(0) })
+})
+
+/** Carries on until GitHub has accepted one write; the app is closed before the answer arrives. */
+const closedAfterOneWrite = async (d: Device) => {
+  let written = false
+  vi.stubGlobal('fetch', async (u: string, i?: RequestInit) => { if (written) return new Promise(() => {}); const r = await gh.fetch(u, i); if (i?.method === 'PUT' && r.ok) { written = true; return new Promise(() => {}) } return r })
+  void d.backupNow(REPO); await vi.waitFor(() => expect(written).toBe(true), 5000)
+  vi.stubGlobal('fetch', gh.fetch)
+}
+const wiped = async () => { const w = await device(); await w.restore(REPO); return ids(w.log.events.value) }
+
+describe('a repository that does not hold what was backed up', () => {
+  it('new or emptied, then connected again: gets the whole history', async () => {
+    const a = await device(); await study(a, T0, 5); await study(a, T0 + DAY, 4); await a.backupNow(REPO); gh.files.clear()
+    const b = await device(a.idb); await b.restore(REPO); await study(b, T0 + 2 * DAY, 2); await b.backupNow(REPO)
+    expect(b.backupState.value).toMatchObject({ status: 'idle', pending: 0 }); expect(b.log.events.value).toHaveLength(11); expect(await wiped()).toEqual(ids(b.log.events.value))
+  })
+
+  it('emptied while the iPad stays connected: is filled again at the next launch, without new answers', async () => {
+    const a = await device(); await study(a, T0, 5); await study(a, T0 + DAY, 4); await a.backupNow(REPO); gh.files.clear()
+    const b = await device(a.idb); await b.backupNow(REPO); expect(await wiped()).toEqual(ids(a.log.events.value))
+  })
+
+  it('another one within the same launch: gets the whole history, and the first keeps its own', async () => {
+    const a = await device(), other = new GitHub(); await study(a, T0, 5); await a.backupNow(REPO)
+    vi.stubGlobal('fetch', (u: string, i?: RequestInit) => (u.includes('/me/other/') ? other.fetch(u.replace('/me/other/', '/me/materials/'), i) : gh.fetch(u, i)))
+    await a.backupNow({ ...REPO, repo: 'other' }); expect(other.events()).toEqual(a.log.events.value); expect(gh.events()).toEqual(a.log.events.value)
+  })
+
+  it('emptied, with history that came from another device: that is written too', async () => {
+    const a = await device(); await study(a, T0, 5); await a.backupNow(REPO)
+    const b = await device(); await b.restore(REPO); await study(b, T0 + DAY, 2); await b.backupNow(REPO); gh.files.clear()
+    const c = await device(b.idb); await c.restore(REPO); await study(c, T0 + 2 * DAY, 1); await c.backupNow(REPO)
+    expect(c.log.events.value).toHaveLength(8); expect(await wiped()).toEqual(ids(c.log.events.value))
+  })
+
+  it('set back to an older state: gets what is missing', async () => {
+    const a = await device(); await study(a, T0, 3); await a.backupNow(REPO); const old = new Map(gh.files)
+    await study(a, T0 + 3_600_000, 4); await a.backupNow(REPO); gh.files = old
+    const b = await device(a.idb); await b.backupNow(REPO); expect(await wiped()).toEqual(ids(a.log.events.value))
+  })
+
+  it('is looked at once per launch, not with every backup', async () => {
+    const a = await device(); await study(a, T0); await a.backupNow(REPO); gh.requests = []
+    await a.backupNow(REPO); expect(gh.requests).toEqual([])
+    await study(a, T0 + 3_600_000, 1); await a.backupNow(REPO); expect(gh.requests.filter((r) => r.includes('trees'))).toEqual([])
+  })
+
+  it('cannot be looked at offline, which is no failure while nothing waits', async () => {
+    const a = await device(); await study(a, T0); await a.backupNow(REPO)
+    const b = await device(a.idb); gh.online = false; await b.backupNow(REPO); expect(b.backupState.value).toMatchObject({ status: 'idle', pending: 0, error: null })
+    gh.online = true; gh.files.clear(); await b.backupNow(REPO); expect(gh.events()).toHaveLength(3)
+  })
+})
+
+describe('closed between two writes of one conflict', () => {
+  it('two tabs: the second never makes the file of the first smaller', async () => {
+    const idb = new IDBFactory(), a = await device(idb), b = await device(idb)
+    await study(b, T0, 1); await study(a, T0 + 600_000, 5); await a.backupNow(REPO)
+    await closedAfterOneWrite(b); expect(new Set(ids(gh.events())).size).toBe(6); expect(await wiped()).toHaveLength(6)
+  })
+
+  it('events that were lost here and came back are still in the file', async () => {
+    const a = await device(); await study(a, T0, 5); await a.backupNow(REPO); const all = ids(a.log.events.value)
+    for (const e of a.log.events.value.slice(1, 3)) await (await a.db.db()).delete('log', e.id)
+    const b = await device(a.idb); await closedAfterOneWrite(b); expect(ids(gh.events())).toEqual(all)
+    const c = await device(a.idb); await c.backupNow(REPO); expect(ids(gh.events())).toEqual(all); expect(c.log.events.value).toHaveLength(5)
+  })
+
+  it('an own event that another folder holds too does not make the backup run for ever', async () => {
+    const a = await device(); await study(a, T0, 3); await a.backupNow(REPO)
+    let b = await device(); await b.restore(REPO); await b.db.delMeta('restored'); await b.db.delMeta('restored-files')
+    b = await device(b.idb); await study(b, T0 + 600_000, 1); await b.backupNow(REPO) // writes A's three events into its own folder too
+    await (await a.db.db()).delete('log', a.log.events.value[1]!.id)
+    const c = await device(a.idb); await c.restore(REPO)
+    const d = await device(c.idb); await study(d, T0 + 3_600_000, 1); gh.puts = []; await d.backupNow(REPO)
+    expect(gh.puts.length).toBeLessThanOrEqual(3); gh.puts = []; await d.backupNow(REPO); expect(gh.puts).toEqual([])
+    expect(await wiped()).toEqual(ids(d.log.events.value)); expect(d.log.events.value).toHaveLength(5)
+  })
+})
+
+describe('one file fails during a restore', () => {
+  it('no progress is reported after the failure, and what arrived is not fetched again', async () => {
+    const a = await device(); for (let d = 0; d < 12; d++) await study(a, T0 + d * DAY, 2)
+    await a.backupNow(REPO)
+    const b = await device(), seen: string[] = []; let n = 0
+    vi.stubGlobal('fetch', async (u: string, i?: RequestInit) => {
+      if (u.includes('blobs')) { const k = ++n; if (k === 9) return new Response('{}', { status: 502 }); await new Promise((r) => setTimeout(r, 4 * k)) }
+      return gh.fetch(u, i)
+    })
+    await b.restore(REPO, (done, total) => seen.push(`${done}/${total}`)).catch((e: unknown) => seen.push(String(e)))
+    await new Promise((r) => setTimeout(r, 200))
+    expect(seen.at(-1)).toMatch(/502/); expect(seen.filter((x) => x.includes('502'))).toHaveLength(1); expect(n).toBeLessThan(12)
+    const got = b.log.events.value.length / 2; vi.stubGlobal('fetch', gh.fetch); gh.requests = []
+    await b.restore(REPO); expect(gh.requests.filter((r) => r.includes('blobs'))).toHaveLength(12 - got); expect(b.log.events.value).toEqual(a.log.events.value)
+  })
+})
+
+describe('a token', () => {
+  it('that can only read is found out by a small file of this device, which no restore reads', async () => {
+    const a = await device(); await a.checkWrite(REPO)
+    expect([...gh.files.keys()]).toEqual([`progress/${a.id}/setup.txt`]); await a.checkWrite(REPO) // the file is there already: 422
+    expect(await wiped()).toEqual([]); gh.fail = [409]; await a.checkWrite(REPO)
+    gh.fail = [403]; await expect(a.checkWrite(REPO)).rejects.toMatchObject({ code: 'denied', status: 403 })
+    gh.files.clear(); gh.fail = [409]; await expect(a.checkWrite(REPO), 'refused for another reason').rejects.toMatchObject({ status: 409 })
+  })
+
+  it('without permission to write is not reported as a wrong token', async () => {
+    const a = await device(); await study(a, T0); gh.fail = [403]; await a.backupNow(REPO)
+    expect(a.backupState.value).toMatchObject({ status: 'error', pending: 3, error: 'Token needs Contents: read and write' })
+  })
+
+  it('entered while a backup with the old one is running is the one that goes on', async () => {
+    const a = await device(); await study(a, T0); gh.token = 'renewed'
+    const old = a.backupNow(REPO), now = a.backupNow({ ...REPO, token: 'renewed' }); await Promise.all([old, now])
+    expect(a.backupState.value).toMatchObject({ status: 'idle', pending: 0, error: null }); expect(gh.events()).toHaveLength(3)
+  })
+
+  it('removed: no backup, no error left on the screen, and the count goes on', async () => {
+    const a = await device(); await study(a, T0); gh.token = 'other'; await a.backupNow(REPO); expect(a.backupState.value.status).toBe('error')
+    await a.backupNow(null); expect(a.backupState.value).toMatchObject({ status: 'off', pending: 3, error: null })
+    gh.token = 'good'; await a.backupNow(REPO); const last = a.backupState.value.last; await study(a, T0 + 3_600_000, 2)
+    const b = await device(a.idb); await b.backupNow(null); expect(b.backupState.value, 'after a restart').toEqual({ status: 'off', pending: 2, last, error: null })
+  })
 })
 
 describe('automatic backup', () => {

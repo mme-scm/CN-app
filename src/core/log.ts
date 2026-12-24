@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
 import { allEvents, getMeta, putEvents, setMeta } from './db'
+import { errorText } from './errors'
 import { tzOffset } from './time'
 import type { EventBody, LogEvent } from './types'
 
@@ -18,12 +19,22 @@ export function eventId(now: number): string {
   return s
 }
 
+/** New ids sort after every stored one, also when the clock was ahead once: the last setting must win. */
+function keepOrder() {
+  const last = events.value[events.value.length - 1]?.id.slice(0, 9)
+  if (!last) return
+  let ms = 0
+  for (const c of last) ms = ms * 32 + [...B32].filter((x) => x < c).length // a letter that ids do not use counts as the next one
+  if (ms >= lastMs && ms < 32 ** 9 - 1e6) { lastMs = ms + 1; seq = 0 } // a damaged id at the very end leaves no room after it
+}
+
 /** The whole history, ordered by id. Replaced (never mutated) on change. */
 export const events = signal<LogEvent[]>([])
 export const writeError = signal<string | null>(null)
 
 export async function loadLog(): Promise<void> {
   events.value = sortEvents(await allEvents())
+  keepOrder()
 }
 
 export const sortEvents = (e: LogEvent[]) => [...e].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -42,7 +53,7 @@ export function append(...bodies: EventBody[]): Promise<void> {
   unsaved.push(...made)
   const batch = [...unsaved]
   const p = putEvents(batch).then(() => { const done = new Set(batch); unsaved = unsaved.filter((e) => !done.has(e)); if (!unsaved.length) writeError.value = null })
-  p.catch((e) => { writeError.value = String(e) })
+  p.catch((e) => { writeError.value = errorText(e) })
   for (const f of listeners) f(made)
   return p
 }
@@ -60,6 +71,7 @@ export async function merge(incoming: LogEvent[]): Promise<number> {
   await putEvents([...fresh.values()])
   for (const e of events.value) fresh.delete(e.id) // merged by another call meanwhile
   events.value = sortEvents(events.value.concat([...fresh.values()]))
+  keepOrder()
   return fresh.size
 }
 

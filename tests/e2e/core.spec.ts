@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { STRINGS } from '../../src/strings'
 import { FakeGitHub, openApp } from './helpers'
 
+const PORT = Number(process.env.E2E_PORT ?? 4173)
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const form = async (page: Page, token: string) => {
   await page.getByLabel(STRINGS['setup.owner']).fill('someone'); await page.getByLabel(STRINGS['setup.token']).fill(token)
@@ -41,7 +42,7 @@ test('connects with a valid token, unlocks a lesson and asks nobody but GitHub',
   await page.reload(); await expect(lesson).toBeChecked()
   await study(page, 6)
   for (const r of [...SCREENS, 'nowhere']) { await page.goto(`./#/${r}`); await expect(page.locator('#app')).not.toBeEmpty(); await page.waitForTimeout(150) }
-  expect([...w.hosts].sort()).toEqual(['api.github.com', 'localhost:4173']); expect(w.problems).toEqual([])
+  expect([...w.hosts].sort()).toEqual(['api.github.com', `localhost:${PORT}`]); expect(w.problems).toEqual([])
 })
 
 test('a wrong token is refused, kept nowhere, and can be corrected', async ({ page }) => {
@@ -52,7 +53,7 @@ test('a wrong token is refused, kept nowhere, and can be corrected', async ({ pa
   expect(JSON.stringify([await stored(page, 'meta'), await page.evaluate(() => ({ ...localStorage }))])).not.toContain('wrong-token')
   await page.reload(); await expect(page.getByLabel(STRINGS['setup.token'])).toHaveValue('')
   await form(page, gh.token); await expect(heading(page, STRINGS['today.title'])).toBeVisible()
-  expect(page.url()).not.toContain(gh.token); expect(gh.writes).toEqual([])
+  expect(page.url()).not.toContain(gh.token); expect(gh.writes.map((w) => w.path.split('/').pop())).toEqual(['setup.txt'])
 })
 
 test('a wiped iPad gets the whole history back from the repository', async ({ page, browser, baseURL }) => {
@@ -60,7 +61,7 @@ test('a wiped iPad gets the whole history back from the repository', async ({ pa
   await openApp(page, gh); await study(page, 20)
   await page.goto('./#/settings'); await page.getByRole('button', { name: STRINGS['settings.backupNow'] }).click()
   const before = await ids(page); expect(before.length).toBeGreaterThan(8)
-  const saved = () => [...gh.files].filter(([p]) => p.startsWith('progress/')).flatMap(([, b]) => b.toString().trim().split('\n').map((l) => (JSON.parse(l) as { id: string }).id)).sort()
+  const saved = () => [...gh.files].filter(([p]) => p.endsWith('.jsonl')).flatMap(([, b]) => b.toString().trim().split('\n').map((l) => (JSON.parse(l) as { id: string }).id)).sort()
   await expect.poll(saved).toEqual(before)
   expect(gh.writes.every((x) => x.path.startsWith('progress/'))).toBe(true)
 
@@ -75,7 +76,7 @@ test('a wiped iPad gets the whole history back from the repository', async ({ pa
   await openApp(page, gh, { unlock: [] }); expect((await ids(page)).filter((x) => before.includes(x))).toEqual(before)
 })
 
-for (const [where, home] of [['at the root', 'http://localhost:4173/'], ['in a folder, as on GitHub Pages', 'http://localhost:4174/CN-app/']] as const) {
+for (const [where, home] of [['at the root', `http://localhost:${PORT}/`], ['in a folder, as on GitHub Pages', `http://localhost:${PORT + 1}/CN-app/`]] as const) {
   test(`starts and works without a network after the first visit, ${where}`, async ({ page, context }) => {
     const w = watch(context), gh = new FakeGitHub()
     await page.route('https://api.github.com/**', gh.handle); await page.goto(home); await form(page, gh.token)

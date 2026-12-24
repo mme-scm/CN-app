@@ -32,10 +32,12 @@ button, input, select { font: inherit; color: inherit; }
 .main { overflow-y: auto; padding: calc(var(--space-5) + env(safe-area-inset-top)) calc(var(--page-pad) + env(safe-area-inset-right)) calc(var(--space-7) + env(safe-area-inset-bottom)) var(--page-pad); }
 .page { max-width: var(--page-width); margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-content: start; }
 .page.narrow { max-width: var(--page-narrow); }
-.full { height: 100dvh; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--color-bg); }
+.full { height: 100dvh; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--color-bg); }
 .full > .body { overflow-y: auto; padding: var(--space-2) var(--page-pad) var(--safe-bottom); }
 .full > .foot { padding: var(--space-3) var(--page-pad) var(--safe-bottom); border-top: var(--border); background: var(--color-surface); }
-.topbar { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-2) var(--space-4); }
+.topbar { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-2) var(--space-4) 0; }
+.alert { height: var(--alert); padding: 0 var(--space-4); font-size: var(--text-xs); line-height: var(--alert); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alert:not(:empty) { background: var(--color-bad-soft); }
 @media (max-width: 640px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .rail { order: 2; flex-direction: row; justify-content: space-around; border-right: 0; border-top: var(--border); padding: var(--space-2) var(--space-2) calc(var(--space-2) + env(safe-area-inset-bottom)); }
@@ -101,6 +103,7 @@ summary { font-weight: var(--weight-strong); min-height: var(--tap); align-conte
 }
 .notice { padding: var(--space-4) var(--space-5); border-radius: var(--radius-l); background: var(--color-accent-soft); }
 .notice.bad { background: var(--color-bad-soft); }
+.main > .notice { max-width: var(--page-width); margin: 0 auto var(--space-4); }
 .bar { display: block; width: 100%; height: var(--bar); border-radius: var(--radius-s); background: var(--color-sunk); overflow: hidden; }
 .bar rect { fill: var(--color-accent); }
 .tablebox { overflow-x: auto; }

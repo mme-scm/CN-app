@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppError, errorText } from '../../src/core/errors'
-import { fileSha, GitHubError, listTree, readBlob, readFile, readText, writeProgress } from '../../src/core/github'
-import type { Manifest } from '../../src/core/types'
+import { fileSha, GitHubError, listTree, readBlob, readFile, readText, toRepo, writeProgress } from '../../src/core/github'
+import type { AudioIndex, Lesson, Manifest, ManifestFile } from '../../src/core/types'
 import { makeLibrary } from '../fixtures/library'
 
 const REPO = { owner: 'me', repo: 'materials', token: 'secret-token' }
@@ -50,7 +50,7 @@ describe('requests', () => {
 
   it('tell the reasons for failure apart, in words from strings.ts, without the token', async () => {
     const cases: [Response | Error, string, string][] = [
-      [new TypeError('Load failed'), 'offline', 'Offline'], [json({}, 401), 'auth', 'Token rejected'], [json({}, 403), 'auth', 'Token rejected'],
+      [new TypeError('Load failed'), 'offline', 'Offline'], [json({}, 401), 'auth', 'Token rejected'], [json({}, 403), 'denied', 'Token needs Contents: read and write'],
       [json({}, 403, { 'x-ratelimit-remaining': '0' }), 'rate', 'GitHub limit reached'], [json({}, 403, { 'retry-after': '60' }), 'rate', 'GitHub limit reached'], [json({}, 429), 'rate', 'GitHub limit reached'],
       [json({}, 404), 'notFound', 'Repository or file not found'], [json({}, 500), 'other', 'Error: GitHub 500'], [json({}, 409), 'other', 'Error: GitHub 409'],
     ]
@@ -61,6 +61,22 @@ describe('requests', () => {
     }
     expect(errorText(new AppError('appTooOld'))).toBe('Update needed: reopen the app')
     expect(errorText(new Error('x'))).toBe('Error: x'); expect(errorText('x')).toBe('Error: x')
+  })
+
+  it('that break off halfway, or never get an answer, count as offline', async () => {
+    answer(() => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(10)); setTimeout(() => c.error(new TypeError('Load failed')), 5) } })))
+    expect((await failure(readFile(REPO, 'content/audio/L01.bin'))).code).toBe('offline')
+    const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => { const c = new AbortController(); setTimeout(() => c.abort(), 5); return c.signal })
+    answer((_, init) => new Promise((_ok, no) => { init.signal!.addEventListener('abort', () => no(new DOMException('', 'TimeoutError'))) }))
+    for (const f of [() => listTree(REPO, 'progress'), () => readBlob(REPO, 'x'), () => fileSha(REPO, 'progress/x'), () => writeProgress(REPO, 'progress/x', '', null, 'm')]) expect((await failure(f())).code).toBe('offline')
+    expect(limit).toHaveBeenCalledTimes(4)
+  })
+
+  it('are possible with what people paste into the form', () => {
+    const want = { owner: 'me', repo: 'CN-materials', token: 'github_pat_1-a' }
+    expect(toRepo(' me ', 'CN-materials', '\ufeffgithub_\u200bpat_1\n-a ')).toEqual(want); expect(toRepo('https://github.com/me/CN-materials.git', 'CN-materials', 'github_pat_1-a')).toEqual(want)
+    expect(toRepo('me\u200b', 'me/CN-materials\u00a0', '\u201cgithub_pat_1-a\u201d')).toEqual(want); expect(toRepo('me', 'x', '\u200b \n').token).toBe('')
+    expect(() => new Headers({ Authorization: `Bearer ${toRepo('a', 'b', 't\u200b\u{1f600}\r\nx').token}` })).not.toThrow()
   })
 
   it('an absent file or folder is an answer, not a failure; a missing repository or a bad token is a failure', async () => {
@@ -124,5 +140,88 @@ describe('study material', () => {
     const b = await boot(idb); expect(await same(b), 'after a restart').toBe(true)
     serve(next); const p = b.syncContent(REPO); while (b.syncState.value.status === 'busy') { expect(await same(b), 'while the rest arrives').toBe(true); await new Promise((r) => setTimeout(r, 0)) }
     await p; expect(Buffer.from((await b.clipBytes(ID))!.bytes)).toEqual(right)
+  })
+
+  /** A next version: in lesson 1 a sentence is added in front of the dialogue, so that the ids of the others move on by one. */
+  async function nextVersion(old: Map<string, Buffer>) {
+    const { createHash } = await import('node:crypto'), next = new Map(old), m = JSON.parse(old.get('content/manifest.json')!.toString()) as Manifest, l = m.lessons[0]!
+    const lesson = JSON.parse(old.get(l.data.path)!.toString()) as Lesson, index = JSON.parse(old.get(l.audioIndex!.path)!.toString()) as AudioIndex, pack = old.get(l.audio!.path)!
+    const line = /\.d\d$/, lines = lesson.sentences.filter((s) => line.test(s.id)), clips = { ...index.clips }, extra = Buffer.alloc(3000, 7)
+    lesson.sentences = [...lesson.sentences.filter((s) => !line.test(s.id)), { ...lines[0]!, zh: '早安。' }, ...lines.map((s, i) => ({ ...s, id: `1.01.1.d${i + 2}` }))]
+    lines.forEach((s, i) => { clips[`1.01.1.d${i + 2}`] = index.clips[s.id]! }); clips['1.01.1.d1'] = { ...clips['1.01.1.d1']!, o: pack.length, n: extra.length }
+    const put = (f: ManifestFile, b: Buffer) => { next.set(f.path, b); f.sha256 = createHash('sha256').update(b).digest('hex'); f.bytes = b.length }
+    put(l.data, Buffer.from(JSON.stringify(lesson))); put(l.audioIndex!, Buffer.from(JSON.stringify({ ...index, clips }))); put(l.audio!, Buffer.concat([pack, extra]))
+    put(m.lessons[1]!.audio!, Buffer.concat([old.get(m.lessons[1]!.audio!.path)!, Buffer.alloc(2_000_000)])) // and a large pack that comes last
+    m.version = 'fixture-2'; next.set('content/manifest.json', Buffer.from(JSON.stringify(m)))
+    return next
+  }
+  /** What is shown and what is heard, for every sentence and word of lesson 1. */
+  async function shownAndHeard(c: Awaited<ReturnType<typeof boot>>) {
+    const L = c.library.value!, l = L.lessons[0]!, out: [string, string, string | null][] = []
+    for (const x of [...l.words, ...l.sentences]) { const b = await c.clipBytes(x.id); out.push([x.id, x.zh, b && Buffer.from(b.bytes).toString('base64')]) }
+    expect(out.every(([id, , b]) => (b !== null) === c.hasClip(id)), 'a button that says Play plays').toBe(true)
+    return out
+  }
+  const keys = async () => (await import('../../src/core/db')).fileKeys()
+
+  it('stays complete, text and recordings, until every file of a new version is there; also after a restart', async () => {
+    const old = makeLibrary(), next = await nextVersion(old), m = JSON.parse(next.get('content/manifest.json')!.toString()) as Manifest
+    let idb!: IDBFactory, a!: Awaited<ReturnType<typeof boot>>, before!: Awaited<ReturnType<typeof shownAndHeard>>
+    for (const f of [m.lessons[0]!.audio!, m.lessons[0]!.audioIndex!, m.lessons[0]!.data, m.lessons[1]!.audio!]) {
+      idb = new IDBFactory(); serve(old); a = await boot(idb); await a.syncContent(REPO); before = await shownAndHeard(a)
+      serve(next, (p) => p === f.path); await a.syncContent(REPO); expect(a.syncState.value).toMatchObject({ status: 'error', error: 'Offline' })
+      expect(await shownAndHeard(a), `without ${f.path}`).toEqual(before)
+      a = await boot(idb); expect(await shownAndHeard(a), `without ${f.path}, restarted`).toEqual(before); expect(a.library.value!.manifest.version).toBe('fixture-1')
+    }
+    let states = 0; serve(next); const run = a.syncContent(REPO)
+    while (a.syncState.value.status === 'busy') { const v = a.library.value!.manifest.version, now = await shownAndHeard(a); if (v === 'fixture-1' && v === a.library.value!.manifest.version) { expect(now).toEqual(before); states++ } }
+    await run; expect(states).toBeGreaterThan(0); expect(a.library.value!.manifest.version).toBe('fixture-2')
+    const after = await shownAndHeard(a); expect(after).not.toEqual(before); expect(after.every((x) => x[2] !== null)).toBe(true)
+    expect(await shownAndHeard(await boot(idb))).toEqual(after); expect(await keys()).toHaveLength([...next].length - 1) // the old files are gone
+  })
+
+  it('stored by the first app version is found without a network, and replaced by the next material', async () => {
+    const idb = new IDBFactory(), old = makeLibrary(); serve(old, () => true)
+    let a = await boot(idb); const db = await import('../../src/core/db'), m = JSON.parse(old.get('content/manifest.json')!.toString()) as Manifest
+    for (const l of m.lessons) for (const f of [l.data, l.strokes, l.audioIndex!, l.audio!]) await db.putFile(f.path, { sha256: f.sha256, data: new Uint8Array(old.get(f.path)!).buffer as ArrayBuffer })
+    await db.putFile(m.lookalikes!.path, { sha256: 'an older one', data: new ArrayBuffer(3) }); await db.setMeta('manifest', m)
+    a = await boot(idb); expect(a.library.value!.lessons).toHaveLength(2); expect(a.library.value!.lookalikes).toEqual([]); expect((await shownAndHeard(a)).every((x) => x[2] !== null)).toBe(true)
+    serve(old); await a.syncContent(REPO); expect(calls.filter((c) => c.url.includes('/contents/')).map((c) => c.url.split('/').pop())).toEqual(['manifest.json', 'lookalikes.json']); expect(a.library.value!.lookalikes).toHaveLength(2)
+    serve(await nextVersion(old)); await a.syncContent(REPO); expect(a.syncState.value.status).toBe('idle')
+    const left = await keys(); expect(left.filter((k) => k.includes('L01') && k.includes('audio') && !k.includes('#'))).toEqual([]); expect(left).toHaveLength(9)
+  })
+
+  it('a full device keeps the version it has, says so, and gives back what the attempt took', async () => {
+    const idb = new IDBFactory(), old = makeLibrary(); serve(old)
+    const a = await boot(idb); await a.syncContent(REPO); const before = await shownAndHeard(a), had = await keys()
+    serve(await nextVersion(old)); const real = IDBObjectStore.prototype.put
+    vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, v: unknown, k?: IDBValidKey) { if (this.name === 'files' && (v as { data: ArrayBuffer }).data.byteLength > 1e6) throw new DOMException('full', 'QuotaExceededError'); return real.call(this, v, k) })
+    await a.syncContent(REPO); expect(a.syncState.value).toMatchObject({ status: 'error', error: 'Storage full' })
+    expect(await shownAndHeard(a)).toEqual(before); expect(await keys()).toEqual(had)
+    vi.restoreAllMocks(); const b = await boot(idb); expect(await shownAndHeard(b), 'restarted').toEqual(before)
+    await b.syncContent(REPO); expect(b.library.value!.manifest.version).toBe('fixture-2')
+  })
+
+  it('holds one large file at a time in memory, and nothing left over from versions never used', async () => {
+    const idb = new IDBFactory(), old = makeLibrary(), next = await nextVersion(old), m = JSON.parse(next.get('content/manifest.json')!.toString()) as Manifest, { createHash } = await import('node:crypto')
+    for (const l of m.lessons) { const b = Buffer.concat([next.get(l.audio!.path)!, Buffer.alloc(1_500_000, l.lesson)]); next.set(l.audio!.path, b); Object.assign(l.audio!, { bytes: b.length, sha256: createHash('sha256').update(b).digest('hex') }) }
+    next.set('content/manifest.json', Buffer.from(JSON.stringify(m)))
+    let open = 0, most = 0
+    answer(async (u) => {
+      const f = next.get(decodeURIComponent(new URL(u).pathname).replace('/repos/me/materials/contents/', ''))!, large = f.length > 1e6
+      if (large) most = Math.max(most, ++open); await new Promise((r) => setTimeout(r, 20)); if (large) open--
+      return new Response(new Uint8Array(f))
+    })
+    const a = await boot(idb); await a.syncContent(REPO); expect(a.syncState.value.status).toBe('idle'); expect(most).toBe(1)
+    const third = await nextVersion(old); serve(third, (p) => p.endsWith('L02.bin')); await a.syncContent(REPO); const between = (await keys()).length; expect(between).toBeGreaterThan(9)
+    serve(next); await a.syncContent(REPO); expect(await keys()).toHaveLength(9) // version 3 was withdrawn
+  })
+
+  it('that cannot be read never replaces what works, even if it is what was published', async () => {
+    const idb = new IDBFactory(), old = makeLibrary(); serve(old); const a = await boot(idb); await a.syncContent(REPO)
+    const { createHash } = await import('node:crypto'), next = new Map(old), m = JSON.parse(old.get('content/manifest.json')!.toString()) as Manifest, b = Buffer.from('{"vol":1,')
+    Object.assign(m.lessons[0]!.data, { bytes: b.length, sha256: createHash('sha256').update(b).digest('hex') }); next.set(m.lessons[0]!.data.path, b); m.version = 'fixture-2'; next.set('content/manifest.json', Buffer.from(JSON.stringify(m)))
+    serve(next); await a.syncContent(REPO); expect(a.syncState.value).toMatchObject({ status: 'error', error: 'Damaged download' })
+    expect(a.library.value!.manifest.version).toBe('fixture-1'); expect((await boot(idb)).library.value!.lessons).toHaveLength(2)
   })
 })

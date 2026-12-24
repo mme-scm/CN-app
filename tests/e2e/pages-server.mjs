@@ -10,4 +10,4 @@ createServer((req, res) => {
   const file = path.startsWith(BASE) ? join(dist, path.slice(BASE.length) || 'index.html') : null
   Promise.resolve(file ? readFile(file) : Promise.reject(new Error('outside')))
     .then((b) => res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'max-age=600' }).end(b), () => res.writeHead(404).end())
-}).listen(4174)
+}).listen(Number(process.argv[2] ?? 4174))

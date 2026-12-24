@@ -2,7 +2,7 @@ import type { FunctionComponent } from 'preact'
 import { useEffect } from 'preact/hooks'
 import { library } from './core/content'
 import { writeError } from './core/log'
-import { repo, route } from './core/store'
+import { connecting, repo, route } from './core/store'
 import { Dictation } from './screens/Dictation'
 import { Learn } from './screens/Learn'
 import { Lessons } from './screens/Lessons'
@@ -31,7 +31,7 @@ export function App() {
   const [name = 'today', ...args] = route.value
   const key = [name, ...args].join('/')
   useEffect(() => { document.querySelector('.main')?.scrollTo(0, 0) }, [key])
-  if (!library.value || !repo.value) return <Setup />
+  if (!library.value || connecting.value) return <Setup />
   const Full = FULL[name]
   if (Full) return <Full key={key} />
   const Screen = SHELL[name] ?? Today
@@ -43,6 +43,7 @@ export function App() {
       </nav>
       <main class="main">
         {writeError.value && <Notice bad>{t('app.saveFailed', { error: writeError.value })}</Notice>}
+        {!repo.value && current === 'today' && <Notice>{t('app.notConnected')}</Notice>}
         <Screen key={key} />
       </main>
     </div>

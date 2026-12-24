@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { backupNow, backupState, restore, toLines } from '../core/backup'
 import { library, syncContent, syncState } from '../core/content'
 import { errorText } from '../core/errors'
+import { toRepo, type Repo } from '../core/github'
 import { ankiRevlog } from '../core/export'
 import { events } from '../core/log'
 import { DEFAULTS, SETTING_SPECS, type SettingSpec } from '../core/settings'
-import { repo, saveRepo, setSetting, settings } from '../core/store'
+import { connecting, repo, saveRepo, setSetting, settings } from '../core/store'
 import type { Lesson } from '../core/types'
 import { t } from '../strings'
-import { Button, Cluster, Help, Mixed, Notice, Page, Panel, Row, Rows, Section, Stack, Stepper, Switch, Table, Text } from '../ui/kit'
-import { Download, Loading } from './Setup'
+import { Button, Cluster, Field, Help, Mixed, Notice, Page, Panel, Row, Rows, Section, Stack, Stepper, Switch, Table, Text } from '../ui/kit'
+import { Download, Loading, missing, ProblemNotice, tryRepo, type Problem } from './Setup'
 
 export function SettingsScreen() {
   return (
@@ -100,12 +101,12 @@ function Backup() {
             {b.pending > 0 && <Text num muted>{t('settings.pending', { n: b.pending })}</Text>}
           </Cluster>
           <Help k="help.settings.backup" />
-          {b.status === 'error' && <Notice bad><Text>{t('settings.backupFailed', { error: b.error ?? '' })}</Text>{b.error === t('error.auth') && <Help k="help.settings.newToken" />}</Notice>}
+          {b.status === 'error' && <Notice bad><Text>{t('settings.backupFailed', { error: b.error ?? '' })}</Text>{b.error === t('error.auth') && <Help k="help.settings.newToken" />}{b.error === t('error.denied') && <Help k="help.setup.denied" />}</Notice>}
           {run && <Loading label={t('settings.restore')} done={run.done} total={run.total} text={t('setup.files', { done: run.done, total: run.total })} />}
           {result && <Notice bad={result.bad}>{result.text}</Notice>}
           <Cluster>
-            <Button disabled={busy} onClick={() => void backupNow(repo.value)}>{t(busy ? 'settings.backingUp' : 'settings.backupNow')}</Button>
-            <Button disabled={!!run} onClick={() => void bringBack()}>{t('settings.restore')}</Button>
+            <Button disabled={busy || !repo.value} onClick={() => void backupNow(repo.value)}>{t(busy ? 'settings.backingUp' : 'settings.backupNow')}</Button>
+            <Button disabled={!!run || !repo.value} onClick={() => void bringBack()}>{t('settings.restore')}</Button>
           </Cluster>
         </Stack>
       </Panel>
@@ -133,7 +134,7 @@ function Material() {
           {busy && <Download />}
           {s.status === 'error' && <Notice bad>{t('settings.checkFailed', { error: s.error ?? '' })}</Notice>}
           {result && s.status === 'idle' && <Notice>{result}</Notice>}
-          <Cluster><Button disabled={busy} onClick={() => void check()}>{t(busy ? 'settings.checking' : 'settings.check')}</Button></Cluster>
+          <Cluster><Button disabled={busy || !repo.value} onClick={() => void check()}>{t(busy ? 'settings.checking' : 'settings.check')}</Button></Cluster>
         </Stack>
       </Panel>
     </Section>
@@ -198,22 +199,56 @@ function Export() {
 /* ---------- repository ---------- */
 
 function Repository() {
-  const [asking, setAsking] = useState(false)
+  const [open, setOpen] = useState<'token' | 'disconnect' | null>(null)
+  const [saved, setSaved] = useState(false)
   const r = repo.value
-  if (!r) return null
+  const disconnect = async () => { setOpen(null); await saveRepo(null); void backupNow(null) }
   return (
     <Section title={t('settings.repository')}>
       <Panel>
         <Stack>
-          <Text>{t('settings.repoName', { owner: r.owner, repo: r.repo })}</Text>
-          {asking && <Notice><Text>{t('settings.keeps')}</Text><Help k="help.settings.disconnect" />{backupState.value.pending > 0 && <Text num>{t('settings.pending', { n: backupState.value.pending })}</Text>}</Notice>}
-          <Cluster>
-            {asking
-              ? <><Button kind="bad" onClick={() => void saveRepo(null)}>{t('settings.disconnect')}</Button><Button onClick={() => setAsking(false)}>{t('common.cancel')}</Button></>
-              : <Button onClick={() => setAsking(true)}>{t('settings.disconnect')}</Button>}
-          </Cluster>
+          <Text>{r ? t('settings.repoName', { owner: r.owner, repo: r.repo }) : t('settings.notConnected')}</Text>
+          {!r ? <Cluster><Button onClick={() => { connecting.value = true }}>{t('setup.connect')}</Button></Cluster>
+            : open === 'token' ? <NewToken repo={r} onSaved={() => { setOpen(null); setSaved(true) }} onCancel={() => setOpen(null)} />
+            : <>
+              {open === 'disconnect' && <Notice><Text>{t('settings.keeps')}</Text><Help k="help.settings.disconnect" />{backupState.value.pending > 0 && <Text num>{t('settings.pending', { n: backupState.value.pending })}</Text>}</Notice>}
+              {saved && !open && <Notice>{t('settings.tokenSaved')}</Notice>}
+              <Cluster>
+                {open === 'disconnect'
+                  ? <><Button kind="bad" onClick={() => void disconnect()}>{t('settings.disconnect')}</Button><Button onClick={() => setOpen(null)}>{t('common.cancel')}</Button></>
+                  : <><Button onClick={() => { setSaved(false); setOpen('token') }}>{t('settings.newToken')}</Button><Button onClick={() => { setSaved(false); setOpen('disconnect') }}>{t('settings.disconnect')}</Button></>}
+              </Cluster>
+            </>}
         </Stack>
       </Panel>
     </Section>
+  )
+}
+
+/** The token in use stays until the new one has been tried. */
+function NewToken({ repo: r, onSaved, onCancel }: { repo: Repo; onSaved: () => void; onCancel: () => void }) {
+  const [token, setToken] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<Problem | null>(null)
+  const save = async (e: Event) => {
+    e.preventDefault()
+    const next = toRepo(r.owner, r.repo, token)
+    if (!next.token) return setProblem(missing(t('setup.token')))
+    setBusy(true); setProblem(null)
+    const wrong = await tryRepo(next)
+    setBusy(false)
+    if (wrong) return setProblem(wrong)
+    await saveRepo(next)
+    void backupNow(next); void syncContent(next)
+    onSaved()
+  }
+  return (
+    <form noValidate onSubmit={(e) => void save(e)}>
+      <Stack>
+        <Field label={t('setup.token')} value={token} onInput={setToken} secret />
+        {problem && <ProblemNotice problem={problem} />}
+        <Cluster><Button kind="primary" submit disabled={busy}>{t(busy ? 'setup.checking' : 'settings.saveToken')}</Button><Button disabled={busy} onClick={onCancel}>{t('common.cancel')}</Button></Cluster>
+      </Stack>
+    </form>
   )
 }
