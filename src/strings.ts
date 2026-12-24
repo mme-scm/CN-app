@@ -418,7 +418,7 @@ export const STRINGS = {
   'help.lessons.incomplete': 'Some pages of this lesson are missing from the scan.',
   'help.lessons.learned': 'Learned: the Read card is expected to last {n} days or more.',
   'help.lesson.locked': 'Its words do not come up in flashcards. Unlock it under Lessons.',
-  'help.lesson.unverified': 'From a page missing in the scan; not checked against the book.',
+  'help.lesson.unverified': 'Not yet checked against the printed page.',
   'help.lesson.noAudio': 'There are no recordings for this lesson yet.',
   'help.player.noAudio': 'There is no recording of this text yet. It can still be read.',
 
@@ -498,7 +498,7 @@ export const STRINGS = {
   'help.setting.dayStartHour': 'Reviews after midnight count for the evening before.',
   'help.setting.showZhuyin': '',
   'help.setting.showPinyin': '',
-  'help.setting.unverified': 'From pages missing in the scan; not checked against the book.',
+  'help.setting.unverified': 'Words not yet checked against the printed page.',
   'help.setting.strokeTolerance': 'Raise it if good strokes are rejected, lower it if sloppy ones pass.',
   'help.setting.hintAfter': 'Misses on the same stroke.',
   'help.setting.hardMaxMisses': 'More than this counts as Again.',
