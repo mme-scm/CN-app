@@ -353,7 +353,7 @@ describe('a token', () => {
 
   it('without permission to write is not reported as a wrong token', async () => {
     const a = await device(); await study(a, T0); gh.fail = [403]; await a.backupNow(REPO)
-    expect(a.backupState.value).toMatchObject({ status: 'error', pending: 3, error: 'Token needs Contents: read and write' })
+    expect(a.backupState.value).toMatchObject({ status: 'error', pending: 3, error: 'Token lacks write access' })
   })
 
   it('entered while a backup with the old one is running is the one that goes on', async () => {

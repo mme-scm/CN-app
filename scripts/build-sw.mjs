@@ -1,6 +1,6 @@
 /**
  * Last step of the build, on the finished dist folder (or the folder given as argument):
- *  1. index.html gets the content security policy and the theme colours, the manifest its colours (from theme.css); both get the name of the app (from strings.ts).
+ *  1. index.html gets the content security policy and the theme colours, the manifest its colours (from theme.css); both get the names of the app (from strings.ts).
  *  2. sw.js is written: it keeps this version of the app itself for offline use. Study material is not its business.
  *
  * How a new version arrives: the browser installs it in the background next to the running one and lets it wait.
@@ -15,7 +15,7 @@ import { STRINGS } from '../src/strings.ts'
 import { colour } from './theme.mjs'
 
 const dist = process.argv[2] ?? fileURLToPath(new URL('../dist', import.meta.url))
-const bg = colour('--color-bg'), title = STRINGS['app.name']
+const bg = colour('--color-bg'), title = STRINGS['app.name'], short = STRINGS['app.shortName'], esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
 
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", 'media-src blob:',
@@ -26,16 +26,16 @@ const CSP = [
 const page = join(dist, 'index.html')
 const html = readFileSync(page, 'utf8').replace(/<meta (?:name="theme-color"|http-equiv="Content-Security-Policy")[^>]*>\n?/g, '')
 const charset = '<meta charset="utf-8">'
-for (const x of [charset, '<title>']) if (!html.includes(x)) throw new Error(`index.html: ${x} not found`)
+for (const x of [charset, '<title>', 'apple-mobile-web-app-title']) if (!html.includes(x)) throw new Error(`index.html: ${x} not found`)
 if (/<script(?![^>]*\ssrc=)[^>]*>|\son\w+=/i.test(html)) throw new Error('index.html contains inline script, which the policy would block')
-writeFileSync(page, html.replace(/<title>[^<]*<\/title>/, () => `<title>${title.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</title>`).replace(charset, [
+writeFileSync(page, html.replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>`).replace(/(name="apple-mobile-web-app-title" content=")[^"]*/, (_, a) => a + esc(short)).replace(charset, [
   charset,
   `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
   `<meta name="theme-color" content="${bg.light}" media="(prefers-color-scheme: light)">`,
   `<meta name="theme-color" content="${bg.dark}" media="(prefers-color-scheme: dark)">`,
 ].join('\n')))
 const manifestFile = join(dist, 'manifest.webmanifest')
-writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(readFileSync(manifestFile, 'utf8')), name: title, background_color: bg.light, theme_color: bg.light }, null, 2) + '\n')
+writeFileSync(manifestFile, JSON.stringify({ ...JSON.parse(readFileSync(manifestFile, 'utf8')), name: title, short_name: short, background_color: bg.light, theme_color: bg.light }, null, 2) + '\n')
 
 /* ---------- 2. sw.js ---------- */
 const files = {}

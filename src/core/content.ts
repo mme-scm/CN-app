@@ -119,8 +119,12 @@ export async function syncContent(repo: Repo): Promise<boolean> {
 }
 
 /** Bytes of one clip. */
+/** The recordings used last: one lesson is several megabytes, too much to read from storage for every clip. */
+let pack: { file: string; data: ArrayBuffer } | null = null
 export async function clipBytes(id: string): Promise<{ bytes: ArrayBuffer; mime: string } | null> {
-  const c = library.value?.clips.get(id), f = c && (await getFile(c.file))
-  return f ? { bytes: f.data.slice(c.o, c.o + c.n), mime: c.mime } : null
+  const c = library.value?.clips.get(id)
+  if (!c) return null
+  if (pack?.file !== c.file) { const f = await getFile(c.file); if (!f) return null; pack = { file: c.file, data: f.data } }
+  return pack ? { bytes: pack.data.slice(c.o, c.o + c.n), mime: c.mime } : null
 }
 export const hasClip = (id: string) => library.value?.clips.has(id) ?? false

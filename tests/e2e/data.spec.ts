@@ -72,7 +72,7 @@ test('without a connection the app stays usable, says so, and can be connected a
   await expect(button(page, 'settings.backupNow')).toBeDisabled(); await expect(button(page, 'settings.restore')).toBeDisabled()
   await page.evaluate(() => navigator.serviceWorker.ready); await context.setOffline(true); await page.goto('./#/today'); await page.reload()
   await expect(page.getByText(STRINGS['app.notConnected'])).toBeVisible(); await page.getByRole('link', { name: STRINGS['today.start'] }).click()
-  await button(page, 'session.next').click(); await context.setOffline(false)
+  await page.waitForTimeout(350); await button(page, 'session.next').click(); await context.setOffline(false); await page.waitForTimeout(350)
 
   await page.goto('./#/settings'); await button(page, 'setup.connect').click(); await expect(page.getByLabel(STRINGS['setup.owner'])).toHaveValue('someone')
   await button(page, 'setup.later').click(); await expect(heading(page, 'settings.title')).toBeVisible()
@@ -98,7 +98,8 @@ for (const [name, size] of [['iPad', { width: 1180, height: 820 }], ['narrow', {
   await page.setViewportSize(size); await openApp(page, new FakeGitHub()); await page.goto('./#/session')
   await page.evaluate(() => { const w = window as unknown as { full: boolean }, put = IDBObjectStore.prototype.put; w.full = false; IDBObjectStore.prototype.put = function (...a) { if (w.full && this.name === 'log') throw new DOMException('The disk is full', 'QuotaExceededError'); return put.apply(this, a) } })
   const next = button(page, 'session.next'), show = button(page, 'session.show'), good = button(page, 'session.knew'), alert = page.getByRole('alert')
-  const answer = async () => { await show.click(); await page.waitForTimeout(350); const box = [await good.boundingBox(), await page.locator('.body').boundingBox()]; await good.click(); return box }
+  // The pauses are for the guard against double taps.
+  const answer = async () => { await page.waitForTimeout(350); await show.click(); await page.waitForTimeout(350); const box = [await good.boundingBox(), await page.locator('.body').boundingBox()]; await good.click(); return box }
   const toQuestion = async () => { for (;;) { await expect(next.or(show)).toBeVisible(); if (await show.isVisible()) return; await next.click(); await page.waitForTimeout(350) } }
   await toQuestion(); const before = await answer(); await expect(alert).toBeEmpty()
   await page.evaluate(() => { (window as unknown as { full: boolean }).full = true }); await toQuestion(); await answer()

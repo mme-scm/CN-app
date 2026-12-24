@@ -50,7 +50,7 @@ describe('requests', () => {
 
   it('tell the reasons for failure apart, in words from strings.ts, without the token', async () => {
     const cases: [Response | Error, string, string][] = [
-      [new TypeError('Load failed'), 'offline', 'Offline'], [json({}, 401), 'auth', 'Token rejected'], [json({}, 403), 'denied', 'Token needs Contents: read and write'],
+      [new TypeError('Load failed'), 'offline', 'Offline'], [json({}, 401), 'auth', 'Token rejected'], [json({}, 403), 'denied', 'Token lacks write access'],
       [json({}, 403, { 'x-ratelimit-remaining': '0' }), 'rate', 'GitHub limit reached'], [json({}, 403, { 'retry-after': '60' }), 'rate', 'GitHub limit reached'], [json({}, 429), 'rate', 'GitHub limit reached'],
       [json({}, 404), 'notFound', 'Repository or file not found'], [json({}, 500), 'other', 'Error: GitHub 500'], [json({}, 409), 'other', 'Error: GitHub 409'],
     ]
@@ -59,7 +59,7 @@ describe('requests', () => {
       const e = await failure(readFile(REPO, 'x'))
       expect(e).toBeInstanceOf(GitHubError); expect(e.code).toBe(code); expect(errorText(e)).toBe(text); expect(JSON.stringify(e) + e.stack).not.toContain('secret-token')
     }
-    expect(errorText(new AppError('appTooOld'))).toBe('Update needed: reopen the app')
+    expect(errorText(new AppError('appTooOld'))).toBe('Update needed')
     expect(errorText(new Error('x'))).toBe('Error: x'); expect(errorText('x')).toBe('Error: x')
   })
 
@@ -174,7 +174,7 @@ describe('study material', () => {
       a = await boot(idb); expect(await shownAndHeard(a), `without ${f.path}, restarted`).toEqual(before); expect(a.library.value!.manifest.version).toBe('fixture-1')
     }
     let states = 0; serve(next); const run = a.syncContent(REPO)
-    while (a.syncState.value.status === 'busy') { const v = a.library.value!.manifest.version, now = await shownAndHeard(a); if (v === 'fixture-1' && v === a.library.value!.manifest.version) { expect(now).toEqual(before); states++ } }
+    while (a.syncState.value.status === 'busy') { const v = a.library.value!.manifest.version, now = await shownAndHeard(a); if (v === 'fixture-1' && v === a.library.value!.manifest.version) { expect(now).toEqual(before); states++ }; await new Promise((r) => setTimeout(r, 0)) }
     await run; expect(states).toBeGreaterThan(0); expect(a.library.value!.manifest.version).toBe('fixture-2')
     const after = await shownAndHeard(a); expect(after).not.toEqual(before); expect(after.every((x) => x[2] !== null)).toBe(true)
     expect(await shownAndHeard(await boot(idb))).toEqual(after); expect(await keys()).toHaveLength([...next].length - 1) // the old files are gone

@@ -4,7 +4,7 @@ import { library } from '../core/content'
 import { checkPinyin, dictationItems, drillTally, need, pinyinPreview, sample, syllables, type DictationItem, type SylCheck } from '../core/drills'
 import { append, events } from '../core/log'
 import { eligible } from '../core/queue'
-import { deck, route, state } from '../core/store'
+import { deck, route, settings, state } from '../core/store'
 import { t } from '../strings'
 import { Drill, leave, useAdvance, useKeys, useTimer } from '../ui/drill'
 import { Actions, Button, Cluster, Field, FullScreen, Help, Notice, Page, PlayButton, Row, Rows, Section, Seg, Stack, Text, Zh } from '../ui/kit'
@@ -12,7 +12,6 @@ import { Actions, Button, Cluster, Field, FullScreen, Help, Notice, Page, PlayBu
 type Mode = 'type' | 'paper'
 type Material = 'both' | 'word' | 'sentence'
 const ROUND = 10
-const SLOW = 0.75
 /** Writing a sentence by hand takes minutes in which she does not touch the screen. */
 const PAPER_IDLE_MS = 300_000
 /** What she writes: characters, also those that are only part of a syllable (兒). */
@@ -134,7 +133,7 @@ export function Dictation() {
     <Drill title={t('act.dictation')} i={at + 1} n={round.length} hold={advance.cancel} top
       stage={
         <>
-          <Cluster align="middle"><PlayButton id={item.id} big /><Button big pressed={false} onClick={() => void play(item.id, SLOW)}>{t('common.slow')}</Button></Cluster>
+          <Cluster align="middle"><PlayButton id={item.id} big /><Button big pressed={false} onClick={() => void play(item.id, settings.value.slowRate)}>{t('common.rate', { n: settings.value.slowRate })}</Button></Cluster>
           <Text small muted num>{t('dictation.syllables', { n: syls.length })}</Text>
           {mode === 'type' && <form ref={form} onSubmit={(e) => { e.preventDefault(); submit() }}><Field label={t('dictation.type')} value={typed} onInput={setTyped} /></form>}
           {mode === 'type' && !check && <Text muted>{pinyinPreview(typed) || '\u00a0'}</Text>}

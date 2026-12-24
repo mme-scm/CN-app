@@ -103,7 +103,7 @@ function Recall({ word, audioFirst, onGrade }: { word: Word; audioFirst: boolean
     <div class="card">
       <div class="face">
         {audioFirst
-          ? open ? <Answer word={word} glyphs /> : <><div class="cluster middle"><PlayButton id={word.id} big /><Button big label={t('common.slow')} onClick={() => void play(word.id, 0.75)}>{t('common.slow')}</Button></div><Which word={word} /></>
+          ? open ? <Answer word={word} glyphs /> : <><div class="cluster middle"><PlayButton id={word.id} big /><Button big onClick={() => void play(word.id, settings.value.slowRate)}>{t('common.rate', { n: settings.value.slowRate })}</Button></div><Which word={word} /></>
           : <><Glyphs text={word.zh} size="xl" />{open ? <Answer word={word} /> : <Which word={word} />}</>}
       </div>
       <Actions>

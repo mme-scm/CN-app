@@ -7,7 +7,8 @@ import type { CharData } from '../core/types'
  */
 export type Pt = [number, number]
 export type Miss = 'order' | 'direction' | 'shape' | 'position' | 'length'
-export type Verdict = { ok: true } | { ok: false; why: Miss }
+/** `late`: a good stroke, but the one before it was this one's neighbour: the two were written in the wrong order. */
+export type Verdict = { ok: true; late?: boolean } | { ok: false; why: Miss }
 
 const N = 24
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1])
@@ -70,27 +71,58 @@ function judge(f: Fit, refLen: number, tol: number, first: boolean): Verdict {
   if (f.dir < -0.2) return { ok: false, why: 'direction' }
   if (f.tap ? refLen > LIMITS.tapMaxRef : f.ratio < LIMITS.minRatio / tol || f.ratio > LIMITS.maxRatio * tol) return { ok: false, why: 'length' }
   if (f.shape > LIMITS.shape * tol || f.dir < LIMITS.dir / tol) return { ok: false, why: 'shape' }
-  // Long strokes may sit further from the ideal than dots, and nothing yet says where the first stroke belongs.
-  if (f.off > LIMITS.off * tol * Math.min(1, 0.62 + refLen / 1300) * (first ? 1.3 : 1)) return { ok: false, why: 'position' }
+  // Long strokes may sit further from the ideal than dots. Nothing yet says where the first stroke belongs.
+  if (!first && f.off > LIMITS.off * tol * Math.min(1, 0.62 + refLen / 1300)) return { ok: false, why: 'position' }
   return { ok: true }
 }
 
 /** Scale and shift that map her character so far onto the reference, pulled towards "no change". */
 export interface Frame { s: number; x: number; y: number }
 const SAME: Frame = { s: 1, x: 0, y: 0 }
-export function frameOf(done: Pt[][], refs: Pt[][]): Frame {
+export function frameOf(done: Pt[][], refs: Pt[][], ridge = true): Frame {
   if (!done.length) return SAME
   const u: Pt[] = [], r: Pt[] = []
   done.forEach((p, i) => { u.push(...resample(p, 12)); r.push(...resample(refs[i]!, 12)) })
   // Ridge: eight imaginary points at the corners of the cell that already fit, so one stroke cannot swing the frame.
-  for (const c of [[112, 0], [912, 0], [112, 800], [912, 800], [512, 0], [512, 800], [112, 400], [912, 400]] as Pt[]) { u.push(c); r.push(c) }
+  if (ridge) for (const c of [[112, 0], [912, 0], [112, 800], [912, 800], [512, 0], [512, 800], [112, 400], [912, 400]] as Pt[]) { u.push(c); r.push(c) }
   const cu = mean(u), cr = mean(r)
   let uu = 0, ur = 0
   u.forEach((q, i) => { const x = q[0] - cu[0], y = q[1] - cu[1]; uu += x * x + y * y; ur += x * (r[i]![0] - cr[0]) + y * (r[i]![1] - cr[1]) })
-  const s = Math.min(1.5, Math.max(0.7, ur / uu))
+  const s = Math.min(ridge ? 1.5 : 2.2, Math.max(0.7, uu ? ur / uu : 1))
   return { s, x: cr[0] - s * cu[0], y: cr[1] - s * cu[1] }
 }
 const apply = (f: Frame, p: Pt[]): Pt[] => (f === SAME ? p : p.map((q) => [q[0] * f.s + f.x, q[1] * f.s + f.y]))
+
+
+/** Two parallel neighbours lying the wrong way round: too close together for the position limit, but plain from one to the other. */
+function swapped(a: Pt[], b: Pt[], ra: Pt[], rb: Pt[]): boolean {
+  const way = (p: Pt[]): Pt => { const s = p[0]!, e = p[p.length - 1]!, l = dist(s, e) || 1; return [(e[0] - s[0]) / l, (e[1] - s[1]) / l] }
+  const w = way(ra), v = way(rb)
+  if (w[0] * v[0] + w[1] * v[1] < 0.8) return false
+  const from = (p: Pt[], q: Pt[]): Pt => { const s = mean(resample(p, 12)), e = mean(resample(q, 12)); return [e[0] - s[0], e[1] - s[1]] }
+  const r = from(ra, rb), u = from(a, b), side = r[1] * w[0] - r[0] * w[1], along = Math.abs(r[0] * w[0] + r[1] * w[1])
+  if (Math.abs(side) < 25 || Math.abs(side) < along / 2) return false
+  return (u[1] * w[0] - u[0] * w[1]) * Math.sign(side) < -0.25 * Math.abs(side)
+}
+
+/** A stroke with a real corner must turn there: without this, "across" passes for "across and down". */
+function turns(user: Pt[], ref: Pt[]): boolean {
+  const r = resample(ref), u = resample(user), E = N - 1
+  const way = (p: Pt[], i: number, j: number): Pt => [p[j]![0] - p[i]![0], p[j]![1] - p[i]![1]]
+  const cos = (a: Pt, b: Pt) => (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b) || 1)
+  const before = way(r, 0, N / 2), after = way(r, 17, E)
+  if (cos(before, after) > 0.4 || cos(way(r, 17, 20), way(r, 20, E)) < 0.8) return true // no corner, or a hook at the end
+  const end = way(u, 19, E)
+  return cos(end, before) <= cos(end, after) + 0.6
+}
+
+/** Bent strokes such as the first one of 子 look alike from both ends, but one way fits clearly better. */
+function backwards(user: Pt[], ref: Pt[]): boolean {
+  const len = pathLength(ref), u = resample(user), r = resample(ref)
+  if (len < 120 || pathLength(user) < 60) return false
+  const as = shapeError(u, r, len)
+  return as > 0.04 && shapeError(u, r.reverse(), len) < as * 0.6
+}
 
 /**
  * @param stroke  what she drew
@@ -98,18 +130,27 @@ const apply = (f: Frame, p: Pt[]): Pt[] => (f === SAME ? p : p.map((q) => [q[0] 
  * @param done    her accepted strokes so far (index of them), to allow for a small or shifted character
  */
 export function matchStroke(stroke: Pt[], data: Pick<CharData, 'medians'>, index: number, done: Pt[][] = [], tol = 1): Verdict {
-  const user = clean(stroke), frame = frameOf(done, data.medians), moved = apply(frame, user)
+  const user = clean(stroke), frame = frameOf(done, data.medians), moved = apply(frame, user), free = done.length ? apply(frameOf(done, data.medians, false), user) : user
   const best = (j: number) => {
     const ref = data.medians[j]!, len = pathLength(ref)
     const a = fit(user, ref), b = frame === SAME ? a : fit(moved, ref)
     const va = judge(a, len, tol, index === 0), vb = judge(b, len, tol, index === 0)
+    const c = fit(free, ref), vc = judge(c, len, tol, index === 0)
     // The raw position counts too: the frame is only an estimate.
-    return vb.ok || !va.ok ? { v: vb, off: b.off } : { v: va, off: a.off }
+    const ok = [[va, a], [vb, b], [vc, c]].filter(([v]) => (v as Verdict).ok) as [Verdict, Fit][]
+    if (!ok.length) return { v: vb, off: b.off, ratio: b.ratio }
+    const x = ok.reduce((p, q) => (q[1].off < p[1].off ? q : p))
+    return { v: x[0], off: x[1].off, ratio: a.ratio }
   }
   const want = best(index)
+  if (want.v.ok && backwards(user, data.medians[index]!)) return { ok: false, why: 'direction' }
+  if (want.v.ok && !turns(user, data.medians[index]!)) return { ok: false, why: 'shape' }
   let other = Infinity
-  for (let j = index + 1; j < data.medians.length; j++) { const o = best(j); if (o.v.ok && o.off < other) other = o.off }
+  // Before anything is on the pad only a stroke in the place and size of another one tells that it is another one: a small character lands on other strokes too.
+  const same = (r: number) => index > 0 || (r > 0.8 && r < 1.25)
+  for (let j = index + 1; j < data.medians.length; j++) { const o = best(j); if (o.v.ok && o.off < other && same(o.ratio)) other = o.off }
   // Clearly another stroke of the same character: she knows the shape but not the order.
+  if (want.v.ok && index && swapped(done[index - 1]!, user, data.medians[index - 1]!, data.medians[index]!)) return { ok: true, late: true }
   if (want.v.ok) return other < 60 && other < want.off * 0.5 && want.off - other > 60 ? { ok: false, why: 'order' } : want.v
   if (other < Infinity && want.v.why !== 'direction') return { ok: false, why: 'order' }
   return want.v

@@ -150,7 +150,7 @@ function Stopped({ phase, onRetry, onEdit, onSkip, onKeep }: { phase: Extract<Ph
   const restoring = phase.step === 'restore'
   return (
     <Page narrow title={t(restoring ? 'setup.restoreFailed' : 'setup.downloadFailed')}>
-      <Notice bad>{phase.error}</Notice>
+      <Notice bad>{phase.error}{phase.error === t('error.appTooOld') && <Help k="help.error.appTooOld" />}</Notice>
       <Help k={restoring ? 'help.setup.restoreFailed' : 'help.setup.downloadFailed'} />
       <Cluster>
         <Button kind="primary" big onClick={onRetry}>{t('common.retry')}</Button>

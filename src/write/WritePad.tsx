@@ -1,4 +1,3 @@
-import { effect } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { settings } from '../core/store'
@@ -12,12 +11,8 @@ import { StrokePlayer } from './StrokePlayer'
 export interface WriteResult { misses: number; hint: boolean; reveal: boolean; ink: InkStroke[] }
 export interface InkStroke { pts: Pt[]; w: number[] }
 
-/** Set once the Pencil has touched any pad: from then on fingers and palms are ignored, also after a restart. Turning finger drawing on again clears it. */
-const PEN = 'cn-app.pencil'
-let penSeen = (() => { try { return localStorage.getItem(PEN) === '1' } catch { return false } })()
-const setPen = (on: boolean) => { if (penSeen !== on) { penSeen = on; try { if (on) localStorage.setItem(PEN, '1'); else localStorage.removeItem(PEN) } catch { /* storage blocked: known until the next launch */ } } }
-let fingers = settings.peek().fingerDraw
-effect(() => { const now = settings.value.fingerDraw; if (now && !fingers) setPen(false); fingers = now })
+/** Set once the Pencil has touched any pad in this launch: from then on fingers and palms are ignored. */
+let penSeen = false
 
 /** The colours of a canvas do not follow the theme by themselves. */
 function useRepaint(paint: () => void) {
@@ -40,7 +35,7 @@ interface Props {
 
 export function WritePad({ data, mode, onDone, onMiss, hintTick = 0, reveal = false }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const st = useRef({ ink: [] as InkStroke[], misses: 0, onStroke: 0, hint: false, reveal, done: false })
+  const st = useRef({ ink: [] as InkStroke[], misses: 0, onStroke: 0, hint: false, reveal, done: false, /** counted before the Pencil came: perhaps only the hand */ byTouch: 0, hintByTouch: false })
   const [index, setIndex] = useState(0)
   const [hintFor, setHintFor] = useState(-1)
   const cb = useRef({ onDone, onMiss }); cb.current = { onDone, onMiss }
@@ -95,7 +90,7 @@ export function WritePad({ data, mode, onDone, onMiss, hintTick = 0, reveal = fa
       const pen = e.pointerType === 'pen', touch = e.pointerType === 'touch'
       if (touch && (penSeen || !settings.value.fingerDraw || e.width > 60 || e.height > 60)) return
       if (live) { if (pen && isTouch) cancel(); else return } // the hand came down before the tip
-      if (pen) setPen(true)
+      if (pen && !penSeen) { penSeen = true; forgive() }
       e.preventDefault()
       id = e.pointerId; isTouch = touch; live = { pts: [], w: [] }; lastT = 0
       box = c.getBoundingClientRect(); g = ctx(); g.strokeStyle = color(); g.lineCap = g.lineJoin = 'round'
@@ -110,7 +105,7 @@ export function WritePad({ data, mode, onDone, onMiss, hintTick = 0, reveal = fa
     const up = (e: PointerEvent) => {
       if (e.pointerId !== id || !live) return
       const s = live; live = null; id = -1
-      judge(s)
+      judge(s, isTouch)
     }
     const cancel = () => { live = null; id = -1; redraw() }
     const cancelled = (e: PointerEvent) => { if (e.pointerId === id) cancel() }
@@ -127,18 +122,29 @@ export function WritePad({ data, mode, onDone, onMiss, hintTick = 0, reveal = fa
   }, [px, data])
 
   /* ---------- grading ---------- */
-  function judge(s: InkStroke) {
+  /** The Pencil is here, so what touched the pad before was the hand: its misses do not count. */
+  function forgive() {
+    const x = st.current
+    if (!x.byTouch) return
+    x.misses -= x.byTouch; x.byTouch = x.onStroke = 0
+    if (x.hintByTouch) { x.hint = x.hintByTouch = false; setHintFor(-1) }
+    cb.current.onMiss?.(null)
+  }
+  function judge(s: InkStroke, touch: boolean) {
     const x = st.current, i = x.ink.length
     const v = matchStroke(s.pts, data, i, x.ink.map((q) => q.pts), settings.value.strokeTolerance)
     if (v.ok) {
-      x.ink.push(s); x.onStroke = 0; setHintFor(-1); redraw(); setIndex(x.ink.length); cb.current.onMiss?.(null)
+      x.ink.push(s); x.onStroke = 0; setHintFor(-1); redraw(); setIndex(x.ink.length)
+      // Two neighbours written the wrong way round: both are on the pad, so the stroke stays and only the miss counts.
+      if (v.late) x.misses++
+      cb.current.onMiss?.(v.late ? 'order' : null)
       if (x.ink.length === data.strokes.length) { x.done = true; cb.current.onDone({ misses: x.misses, hint: x.hint, reveal: x.reveal, ink: x.ink }) }
       return
     }
-    x.misses++; x.onStroke++
+    x.misses++; x.onStroke++; if (touch) x.byTouch++
     cb.current.onMiss?.(v.why)
     fade(s)
-    if (x.onStroke >= settings.value.hintAfter) { x.hint = true; setHintFor(i) }
+    if (x.onStroke >= settings.value.hintAfter) { if (touch && !x.hint) x.hintByTouch = true; x.hint = true; setHintFor(i) }
   }
   function fade(s: InkStroke) {
     const bad = getComputedStyle(canvas.current!).getPropertyValue('--color-bad').trim()

@@ -201,7 +201,7 @@ function One({ item, mode, rate, title, count, onClose, onMode, onRate, onActive
       <div class="shadowing">
         <Cluster align="spread">
           <Seg<Mode> label={t('common.transcript')} value={mode} onChange={onMode} options={[['hidden', t('common.hidden')], ['zh', t('common.characters')], ['zy', t('common.zhuyin')], ['py', t('common.pinyin')]]} />
-          {audio && <Seg label={t('common.speed')} value={rate} onChange={onRate} options={[[0.75, t('common.slow')], [1, t('common.normal')]]} />}
+          {audio && <Seg label={t('common.speed')} value={rate} onChange={onRate} options={[[settings.value.slowRate, t('common.rate', { n: settings.value.slowRate })], [1, t('common.rate', { n: 1 })]]} />}
         </Cluster>
         {failed && <Notice bad>{t(`shadow.error.${failed}`)}{failed === 'denied' && <Help k="help.shadow.denied" />}{failed === 'busy' && <Help k="help.shadow.busy" />}</Notice>}
         {take?.cut && <Notice>{t('shadow.cut')}<Help k="help.shadow.cut" vars={{ n: limit }} /></Notice>}

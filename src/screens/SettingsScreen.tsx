@@ -132,7 +132,7 @@ function Material() {
         <Stack>
           <Cluster><Text>{t('settings.version', { v: m.version })}</Text><Text num muted>{t('settings.size', { n: (bytes / 1e6).toFixed(1) })}</Text></Cluster>
           {busy && <Download />}
-          {s.status === 'error' && <Notice bad>{t('settings.checkFailed', { error: s.error ?? '' })}</Notice>}
+          {s.status === 'error' && <Notice bad>{t('settings.checkFailed', { error: s.error ?? '' })}{s.error === t('error.appTooOld') && <Help k="help.error.appTooOld" />}</Notice>}
           {result && s.status === 'idle' && <Notice>{result}</Notice>}
           <Cluster><Button disabled={busy || !repo.value} onClick={() => void check()}>{t(busy ? 'settings.checking' : 'settings.check')}</Button></Cluster>
         </Stack>

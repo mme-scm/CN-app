@@ -17,6 +17,7 @@ export interface Settings {
   fingerDraw: boolean
   leftHanded: boolean
   autoplay: boolean
+  slowRate: number
 }
 
 export const DEFAULTS: Settings = {
@@ -38,6 +39,7 @@ export const DEFAULTS: Settings = {
   fingerDraw: true,
   leftHanded: false,
   autoplay: true,
+  slowRate: 0.75,
 }
 
 type Num = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings]
@@ -57,6 +59,7 @@ export const SETTING_SPECS: SettingSpec[] = [
   { group: 'cards', key: 'leechLapses', type: 'number', min: 3, max: 15, step: 1 },
   { group: 'cards', key: 'cloze', type: 'bool' },
   { group: 'cards', key: 'autoplay', type: 'bool' },
+  { group: 'cards', key: 'slowRate', type: 'number', min: 0.5, max: 0.95, step: 0.05, unit: 'x' },
   { group: 'cards', key: 'dayStartHour', type: 'number', min: 0, max: 8, step: 1, unit: 'h' },
   { group: 'display', key: 'showZhuyin', type: 'bool' },
   { group: 'display', key: 'showPinyin', type: 'bool' },

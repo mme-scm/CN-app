@@ -105,7 +105,7 @@ export function TextPlayer() {
             ? <Button kind="primary" icon="pause" onClick={halt}>{t('player.pause')}</Button>
             : <Button kind="primary" icon="play" onClick={() => void all(place)}>{t(place > 0 ? 'player.continue' : 'player.playAll')}</Button>}
           <Button icon="redo" label={t('player.restart')} disabled={!current} onClick={() => { halt(); setCurrent(null) }} />
-          <Seg label={t('common.speed')} value={rate} options={[[0.75, t('common.slow')], [1, t('common.normal')]]} onChange={changeRate} />
+          <Seg label={t('common.speed')} value={rate} options={[[settings.value.slowRate, t('common.rate', { n: settings.value.slowRate })], [1, t('common.rate', { n: 1 })]]} onChange={changeRate} />
         </>
       )}
       <Seg<Mode> label={t('common.transcript')} value={mode} options={[['hidden', t('common.hidden')], ['zh', t('common.characters')], ['zy', t('common.zhuyin')], ['py', t('common.pinyin')]]} onChange={changeMode} />
@@ -123,7 +123,7 @@ export function TextPlayer() {
           {text.scene?.en && <Text muted>{text.scene.en}</Text>}
         </Stack>
         {!audio && <Notice><Text>{t('common.noAudio')}</Text><Help k="help.player.noAudio" /></Notice>}
-        {audioBlocked.value && <Notice>{t('player.blocked')}</Notice>}
+        {audioBlocked.value && <Notice>{t('player.blocked')}<Help k="help.player.blocked" /></Notice>}
         <Rows>
           {rows.map(({ s, spk, en }, i) => {
             const clip = hasClip(s.id), hidden = mode === 'hidden' && !peeked.has(s.id), now = current === s.id

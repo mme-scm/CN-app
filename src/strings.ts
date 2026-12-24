@@ -12,6 +12,7 @@ export const SHOW_HELP = true
 export const STRINGS = {
   // app
   'app.name': 'Mandarin study',
+  'app.shortName': 'Mandarin',
   'app.nav': 'Main',
   'app.saveFailed': 'Not saved: {error}',
   'app.notConnected': 'Not connected: no backup',
@@ -29,8 +30,7 @@ export const STRINGS = {
   'common.lesson': 'Lesson {n}',
   'common.noAudio': 'No audio',
   'common.unverified': 'Unverified',
-  'common.slow': '0.75×',
-  'common.normal': '1×',
+  'common.rate': '{n}×',
   'common.speed': 'Speed',
   'common.transcript': 'Transcript',
   'common.hidden': 'Hidden',
@@ -55,13 +55,13 @@ export const STRINGS = {
 
   // errors (github, content, backup)
   'error.auth': 'Token rejected',
-  'error.denied': 'Token needs Contents: read and write',
+  'error.denied': 'Token lacks write access',
   'error.notFound': 'Repository or file not found',
   'error.offline': 'Offline',
   'error.rate': 'GitHub limit reached',
   'error.damaged': 'Damaged download',
   'error.full': 'Storage full',
-  'error.appTooOld': 'Update needed: reopen the app',
+  'error.appTooOld': 'Update needed',
   'error.other': 'Error: {detail}',
 
   // today
@@ -188,7 +188,7 @@ export const STRINGS = {
   'player.restart': 'Back to start',
   'player.shadow': 'Shadow',
   'player.peek': 'Show sentence {n}',
-  'player.blocked': 'Sound blocked: tap a sentence',
+  'player.blocked': 'Sound blocked',
   'player.generated': 'Pinyin not from the book',
 
   // practice
@@ -367,6 +367,7 @@ export const STRINGS = {
   'setting.leechLapses': 'Lapses before rework',
   'setting.cloze': 'Fill-in cards',
   'setting.autoplay': 'Autoplay',
+  'setting.slowRate': 'Slow speed',
   'setting.dayStartHour': 'Day starts at',
   'setting.showZhuyin': 'Zhuyin',
   'setting.showPinyin': 'Pinyin',
@@ -400,7 +401,7 @@ export const STRINGS = {
   'help.setup.step6': 'Repository permissions: Contents, Read and write.',
   'help.setup.step7': 'Generate token, copy it and paste it here. GitHub shows it only once.',
   'help.setup.auth': 'The token is incomplete, expired or deleted. Copy it again or create a new one.',
-  'help.setup.denied': 'Change it on GitHub in the token’s repository permissions.',
+  'help.setup.denied': 'On GitHub, set the token’s repository permission “Contents” to “Read and write”.',
   'help.setup.notFound': 'Check both names. If they are right, the token does not include this repository.',
   'help.setup.noMaterial': 'The file content/manifest.json is missing. Check the repository name.',
   'help.setup.busy': 'Keep the app open. If this is interrupted, it continues the next time the app is opened.',
@@ -420,6 +421,8 @@ export const STRINGS = {
   'help.player.noAudio': 'There is no recording of this text yet. It can still be read.',
 
   // practice
+  'help.player.blocked': 'Tap a sentence to allow sound.',
+  'help.error.appTooOld': 'Close the app completely and open it again.',
   'help.practice.learn': 'Write the words of the unlocked lessons: watch, trace, recall.',
   'help.practice.shadow': 'Hear a sentence, say it, compare the two.',
   'help.practice.dialogue': 'Listen sentence by sentence, with or without the text.',
@@ -488,6 +491,7 @@ export const STRINGS = {
   'help.setting.retention': 'Higher means more reviews.',
   'help.setting.leechLapses': 'A card forgotten this often moves to the rework list.',
   'help.setting.cloze': 'Added once a word reads well.',
+  'help.setting.slowRate': 'The slower of the two playback speeds.',
   'help.setting.autoplay': 'Read cards play after the answer, Listen and Write cards at once.',
   'help.setting.dayStartHour': 'Reviews after midnight count for the evening before.',
   'help.setting.showZhuyin': '',

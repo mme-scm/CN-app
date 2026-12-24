@@ -28,6 +28,7 @@ test('dictation on paper counts the time spent writing', async ({ page }) => {
   await page.getByRole('button', { name: 'Start' }).click()
   for (let i = 0; i < 2; i++) {
     await page.getByRole('button', { name: 'Show text' }).waitFor()
+    await page.waitForTimeout(300) // the timer starts just after the screen has appeared
     await page.clock.fastForward(180_000)
     await page.getByRole('button', { name: 'Show text' }).click()
     await page.getByRole('button', { name: 'Next' }).click()
