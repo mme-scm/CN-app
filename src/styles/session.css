@@ -1,0 +1,14 @@
+/* Flashcards. The bottom row keeps its place from card to card. */
+.fill { height: 100%; }
+.card { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--space-3); }
+.card:has(.writer) { grid-template-rows: auto minmax(0, 1fr); }
+.face { overflow-y: auto; display: grid; align-content: safe center; justify-items: center; gap: var(--space-5); text-align: center; }
+.face .cluster { justify-content: center; }
+.gloss { font-size: var(--text-l); line-height: var(--leading-tight); }
+.example { display: grid; gap: var(--space-1); padding-top: var(--space-4); border-top: var(--border); }
+.outcome { font-weight: var(--weight-strong); font-size: var(--text-l); }
+.outcome.g1 { color: var(--color-bad); } .outcome.g2 { color: var(--color-warn); } .outcome.g3 { color: var(--color-good); }
+figure { margin: 0; }
+.blank { display: inline-block; width: var(--space-7); height: var(--zh-m); border-bottom: var(--focus) solid var(--color-accent); }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); width: min(100%, var(--pad-max)); }
+.choices .btn { font-size: var(--zh-m); }

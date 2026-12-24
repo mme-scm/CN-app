@@ -1,0 +1,13 @@
+/* Shadowing: the pitch chart and the level meter. Values come from theme.css. */
+.contours { display: block; width: 100%; height: var(--chart-height); overflow: visible; }
+.contours path { fill: none; stroke-linejoin: round; }
+.contours .axis { stroke: var(--color-line); stroke-width: var(--border-width); }
+/* The model is a wide soft band, the learner a thin dark line: different in shape, not only in colour. */
+.contours .model { stroke: var(--color-voice-model); stroke-width: var(--voice-model-width); opacity: var(--voice-model-strength); }
+.contours .own { stroke: var(--color-voice-own); stroke-width: var(--voice-own-width); stroke-linecap: round; }
+.contours text { font: var(--weight-strong) var(--text-s)/1 var(--font-ui); fill: var(--color-text); dominant-baseline: central; }
+.contours .end { font-size: var(--text-xs); font-weight: var(--weight-normal); fill: var(--color-text-2); }
+
+.meter { display: block; width: 100%; height: var(--bar); border-radius: var(--radius-s); background: var(--color-sunk); visibility: hidden; }
+.meter.live { visibility: visible; }
+.meter rect { fill: var(--color-voice-own); }

@@ -1,0 +1,64 @@
+# Every branch and pull request is checked; only main is published.
+# Repository settings: Pages > Source: GitHub Actions.
+name: Check and deploy
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    # A branch of this repository is already checked by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # leak-check reads the whole history
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run style-check
+      - run: npm test
+      # Heuristics only: the material itself is private and never reaches this workflow.
+      - run: npm run leak-check
+      - run: npm run build
+      - name: Leak check of the build
+        run: npm run leak-check
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run e2e -- --project=chromium
+      # The engine of iPad Safari. Reported, but it does not stop a release: it differs from Safari on an iPad.
+      - run: npm run e2e -- --project=webkit
+        continue-on-error: true
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist
+
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,59 @@
+/* Drills: only what the shared components do not cover. Values come from theme.css. */
+
+/* one question: the stage takes the free space, so that answers and actions keep their place */
+.drill { min-height: 100%; max-width: var(--drill-width); margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto auto; gap: var(--space-5); }
+.stage { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; justify-items: center; gap: var(--space-4); text-align: center; }
+.stage.top { align-content: start; padding-top: var(--space-5); }
+.stage > .rows, .stage > form { width: 100%; }
+.ask { font: var(--weight-medium) var(--zh-l)/var(--leading-tight) var(--font-ui); }
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.choices .btn { width: 100%; }
+
+/* tone buttons: two rows, one column per tone */
+.tonepad { display: grid; grid-template-columns: auto repeat(5, minmax(0, 1fr)); align-items: center; gap: var(--space-3) var(--space-2); }
+.tonepad .btn { flex-direction: column; gap: var(--space-1); padding: 0; min-height: var(--tap-big); }
+.tonepad .btn .icon-svg { position: absolute; bottom: var(--space-1); right: var(--space-1); }
+.tonepad .btn { position: relative; }
+.tonemark { width: var(--tone-mark); aspect-ratio: 2; fill: none; stroke: currentColor; stroke-width: var(--tone-stroke); stroke-linecap: round; stroke-linejoin: round; }
+.tonemark.dot { stroke-width: var(--tone-dot); }
+.tablebox tr:has(.tonehead, .zline) > * { vertical-align: middle; }
+.tonehead { display: inline-flex; align-items: center; gap: var(--space-1); }
+.tonepad.single { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 640px) { .tonepad { grid-template-columns: repeat(5, minmax(0, 1fr)); } .tonepad > p { grid-column: 1 / -1; } }
+
+@media (max-width: 640px) { .tonehead { flex-direction: column; } .tablebox:has(.tonehead) :is(th, td) { padding-inline: var(--space-1); } }
+
+/* Zhuyin on its own: beside characters it is a fraction of their size, here it is the text */
+.zy { display: inline-block; font: var(--weight-normal) var(--zhuyin-l)/1 var(--font-zhuyin); }
+.zy.xl { font-size: var(--zhuyin-xl); }
+.zy .bpmf { font-size: 1em; color: inherit; margin: 0; grid-template-columns: .55em auto .55em; }
+.zy .bpmf .sym { grid-column: 2; }
+.zy .bpmf .mark { grid-column: 3; }
+.zline { font: var(--weight-normal) var(--zhuyin-l)/var(--leading-tight) var(--font-zhuyin); }
+.symcard { display: grid; justify-items: center; gap: var(--space-2); }
+.symrow { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
+.symrow .symcard { min-width: var(--tap); gap: 0; }
+/* syllable being put together, or the right one beside hers; room for three symbols and the dot */
+.compose { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-4) var(--space-6); min-height: calc(var(--zhuyin-xl) * 3.6); }
+.compose > .symcard { align-self: end; }
+.symcards { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5) var(--space-6); }
+
+/* Zhuyin keyboard */
+.zkeys { display: grid; gap: var(--space-2); }
+.zkeys > div { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: var(--space-2); }
+.zkeys > div > .btn { width: auto; min-width: 0; min-height: var(--zhuyin-key); padding: 0; font: var(--weight-normal) var(--zhuyin-key-text)/1 var(--font-zhuyin); }
+@media (max-width: 640px) { .zkeys, .zkeys > div { gap: var(--space-1); } }
+
+/* dictation: one column per syllable, with what was typed below it */
+.syls { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: var(--space-3) var(--space-2); }
+.syls .btn { position: relative; padding: var(--space-2) var(--space-5); font-weight: var(--weight-normal); }
+.syls .btn.bad { background: var(--color-bad-soft); }
+.syls .btn .icon-svg { position: absolute; top: var(--space-1); right: var(--space-1); }
+.syl { display: grid; justify-items: center; }
+.syl.tones, .syl.no { border-radius: var(--radius-m); padding: var(--space-1) var(--space-2); background: var(--color-bad-soft); color: var(--color-bad); }
+
+/* look-alikes: one column per character; room for the details is kept free, so that the buttons do not move */
+.looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--choice-min), 1fr)); gap: var(--space-4) var(--space-3); }
+.look { display: grid; grid-template-rows: auto 1fr; justify-items: center; gap: var(--space-2); text-align: center; }
+.look .btn { width: 100%; padding: var(--space-2); flex-direction: column; }
+.look .detail { display: grid; justify-items: center; align-content: start; gap: var(--space-1); min-height: var(--look-detail); }

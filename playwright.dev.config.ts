@@ -1,0 +1,2 @@
+import { defineConfig } from '@playwright/test'
+export default defineConfig({ testDir: 'tests/e2e', timeout: 60_000, workers: 3, fullyParallel: true, reporter: 'line', use: { baseURL: 'http://localhost:5180', viewport: { width: 1180, height: 820 }, hasTouch: true, trace: 'off' }, webServer: { command: 'npx vite --port 5180 --strictPort', url: 'http://localhost:5180', reuseExistingServer: true } })

@@ -1,0 +1,17 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.local
+.env*
+# never commit study material
+*.pdf
+*.apkg
+*.mp3
+*.m4a
+*.wav
+/content/
+/progress/
+/raw/
+# project brief: describes the learner, kept in the private repository
+CLAUDE.md

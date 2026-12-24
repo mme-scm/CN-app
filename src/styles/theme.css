@@ -1,0 +1,168 @@
+/*
+ * The whole look of the app. Every colour, font, size, space, radius, border, shadow and duration is named here
+ * and nowhere else; `npm run style-check` enforces it. To restyle the app, change this file.
+ * Component rules in app.css and the module files only refer to these names.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* colour: surfaces and text */
+  --color-bg: #eef2f3;
+  --color-surface: #ffffff;
+  --color-sunk: #e2e9ea;
+  --color-line: #cfd9db;
+  --color-text: #17262b;
+  --color-text-2: #4c6066;
+  --color-knob: #ffffff;
+  /* colour: meaning */
+  --color-accent: #0a6470;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #d5e8ea;
+  --color-good: #1d6b45;
+  --color-good-soft: #d9ecdf;
+  --color-bad: #a83226;
+  --color-bad-soft: #f6dfdb;
+  --color-warn: #855800;
+  /* colour: tones 1–4 and neutral */
+  --color-tone-1: #1f6fb2;
+  --color-tone-2: #2b7a3d;
+  --color-tone-3: #9a5b00;
+  --color-tone-4: #ad2f3a;
+  --color-tone-5: #5f6b70;
+  /* colour: writing and speech */
+  --color-ink: var(--color-text);
+  --color-guide: var(--color-line);
+  --color-model: var(--color-sunk);
+  --color-model-now: var(--color-accent-soft);
+  --color-voice-model: var(--color-accent);
+  --color-voice-own: var(--color-text);
+
+  /* type */
+  --font-ui: -apple-system, system-ui, 'Segoe UI', sans-serif;
+  --font-zh: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  --font-zhuyin: 'PingFang TC', 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
+  --text-xs: 13px;
+  --text-s: 15px;
+  --text-m: 17px;
+  --text-l: 20px;
+  --text-xl: 28px;
+  --weight-normal: 400;
+  --weight-medium: 550;
+  --weight-strong: 650;
+  --weight-title: 700;
+  --leading-tight: 1.25;
+  --leading: 1.5;
+  --tracking-title: -.01em;
+  /* Chinese text with readings */
+  --zh-s: 26px;
+  --zh-m: 32px;
+  --zh-l: 46px;
+  --zh-xl: 64px;
+  --size-pinyin: max(13px, .4em);
+  --size-zhuyin: max(12px, .41em);
+  --zhuyin-line: .86;          /* symbols stacked beside a character */
+  --zhuyin-mark: 1.4em;        /* tone marks, relative to the symbols */
+  --color-zhuyin: var(--color-text);
+  /* characters drawn from outlines */
+  --glyph-s: 52px;
+  --glyph-m: 88px;
+  --glyph-l: 132px;
+  --glyph-xl: 200px;
+
+  /* space */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --page-width: 860px;
+  --page-narrow: 520px;
+  --page-pad: 28px;
+  --safe-bottom: 28px;
+
+  /* controls */
+  --tap: 48px;
+  --tap-big: 64px;
+  --tap-inner: 42px;
+  --button-pad: 20px;
+  --seg-pad: 16px;
+  --seg-text: var(--text-m);
+  --icon: 22px;
+  --icon-nav: 26px;
+  --icon-stroke: 1.8;
+  --bar: 8px;
+  --focus: 3px;
+  --focus-gap: 2px;
+
+  /* shape */
+  --radius-s: 4px;
+  --radius-m: 9px;
+  --radius-l: 12px;
+  --radius-round: 999px;
+  --border-width: 1px;
+  --border: var(--border-width) solid var(--color-line);
+  --border-control: var(--border);
+  --shadow-panel: none;
+  --shadow-control: none;
+  --disabled: .45;
+
+  /* writing area (units of a 1024 cell) */
+  --pad-max: 720px;
+  --side: 260px;
+  --pad-radius: var(--radius-l);
+  --ink-min: 16;
+  --ink-range: 26;
+  --guide-width: 1px;
+
+  /* drills */
+  --drill-width: 720px;
+  --tone-mark: 34px;
+  --tone-stroke: 2;
+  --tone-dot: 4;
+  --zhuyin-l: 34px;
+  --zhuyin-xl: 64px;
+  --zhuyin-key: 56px;
+  --zhuyin-key-text: 24px;
+  --choice-min: 150px;
+  --look-detail: 130px;
+
+  /* speech */
+  --chart-height: clamp(180px, 27dvh, 300px);
+  --voice-model-width: 14px;
+  --voice-model-strength: .65;
+  --voice-own-width: 3px;
+
+  /* motion */
+  --fast: .15s;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #11191c;
+    --color-surface: #1a2529;
+    --color-sunk: #0c1315;
+    --color-line: #33444a;
+    --color-text: #e8eff0;
+    --color-text-2: #adbdc1;
+    --color-accent: #6cc3cc;
+    --color-on-accent: #06262b;
+    --color-accent-soft: #1d3e44;
+    --color-good: #7fcb9d;
+    --color-good-soft: #1c3a2a;
+    --color-bad: #f0958a;
+    --color-bad-soft: #45231f;
+    --color-warn: #e0b35c;
+    --color-tone-1: #7ab8ec;
+    --color-tone-2: #86cf95;
+    --color-tone-3: #e6b05e;
+    --color-tone-4: #f08d96;
+    --color-tone-5: #a9b4b8;
+    --color-model: #2c3b41;
+  }
+}
+
+@media (max-width: 640px) {
+  :root { --voice-model-width: 10px; --page-pad: 16px; --text-xl: 24px; --button-pad: 14px; --seg-pad: 8px; --seg-text: var(--text-s); --zh-xl: 48px; --glyph-l: 104px; --glyph-xl: 148px; --zhuyin-xl: 52px; --zhuyin-key-text: 20px; }
+}
