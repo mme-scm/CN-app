@@ -35,6 +35,8 @@ export const allEvents = () => withDb((d) => d.getAll('log') as Promise<LogEvent
 export const putEvents = (ev: LogEvent[]) => withDb(async (d) => {
   const tx = d.transaction('log', 'readwrite', { durability: 'strict' })
   for (const e of ev) void tx.store.put(e)
+  // Without this the browser commits only after telling the page that every put worked, and drops the events if the page is gone by then.
+  tx.commit()
   await tx.done
 })
 
