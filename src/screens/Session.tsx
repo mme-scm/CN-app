@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { play, playAll, stop } from '../core/audio'
 import { hasClip, library } from '../core/content'
 import { append } from '../core/log'
@@ -10,6 +10,7 @@ import type { Grade, Word } from '../core/types'
 import { t } from '../strings'
 import '../styles/session.css'
 import { Actions, Button, FullScreen, Glyphs, Help, PlayButton, Stack, Text, Zh } from '../ui/kit'
+import { settle } from '../ui/settle'
 import { LearnChar } from '../write/LearnChar'
 import { WordWriter, type WordResult } from '../write/WordWriter'
 import { Ink } from '../write/WritePad'
@@ -27,7 +28,8 @@ export function Session() {
   /** The card on screen is chosen once per turn; later log changes must not swap it under her hands. */
   const p = useMemo<Pick>(() => { const x = pick(state.value, deck.value, memo, Date.now(), tzOffset()); noteShown(memo, x, Date.now()); return x }, [turn])
   const shownAt = useRef(0)
-  useEffect(() => { shownAt.current = Date.now(); return stop }, [turn])
+  // Layout effect: its cleanup silences the last card before the new card starts its own sound.
+  useLayoutEffect(() => { shownAt.current = Date.now(); if (turn) settle(); return stop }, [turn])
   const finished = p.kind === 'done'
   useEffect(() => {
     if (finished) return
@@ -44,13 +46,11 @@ export function Session() {
 
   /** Ten minutes from now, also when more than the daily limit was used before. */
   const more = () => { const spent = state.value.days.get(today(state.value, Date.now(), tzOffset()))?.ms.cards ?? 0; memo.overtimeMs = Math.max(memo.overtimeMs, spent - settings.value.cardMinutes * 60_000) + MORE * 60_000; next() }
-  // The second tap of a double tap must not answer or skip the card that has just appeared.
-  const guard = (e: Event) => { if (Date.now() - shownAt.current < 300) { e.stopPropagation(); e.preventDefault() } }
 
   const title = p.kind === 'done' ? null : <span class="muted">{t(`skill.${p.skill}`)}{p.kind === 'intro' && p.newWord ? ` · ${t('session.new')}` : ''}</span>
   return (
     <FullScreen title={title} onClose={() => go('today')}>
-      <div class={settings.value.leftHanded ? 'fill left' : 'fill'} onClickCapture={guard}>
+      <div class={settings.value.leftHanded ? 'fill left' : 'fill'}>
         {p.kind === 'done' && <Done why={p.why} onMore={more} />}
         {p.kind === 'intro' && (p.skill === 'W' ? <WriteIntro key={turn} word={p.word} onDone={next} /> : <Intro key={turn} word={p.word} onDone={next} />)}
         {p.kind === 'ask' && p.skill === 'R' && <Recall key={turn} word={p.word} audioFirst={false} onGrade={grade} />}
@@ -97,11 +97,8 @@ function WriteIntro({ word, onDone }: { word: Word; onDone: () => void }) {
 /** Read and Listen: recall, uncover, grade with two buttons. */
 function Recall({ word, audioFirst, onGrade }: { word: Word; audioFirst: boolean; onGrade: (g: Grade) => void }) {
   const [open, setOpen] = useState(false)
-  const armed = useRef(0)
   useEffect(() => { if (audioFirst) autoplay(word.id) }, [])
-  const show = () => { setOpen(true); armed.current = Date.now() + 300; if (!audioFirst) autoplay(word.id) }
-  // A double tap on "Show answer" must not grade the card.
-  const grade = (g: Grade) => { if (Date.now() >= armed.current) onGrade(g) }
+  const show = () => { setOpen(true); settle(); if (!audioFirst) autoplay(word.id) }
   return (
     <div class="card">
       <div class="face">
@@ -111,7 +108,7 @@ function Recall({ word, audioFirst, onGrade }: { word: Word; audioFirst: boolean
       </div>
       <Actions>
         {open
-          ? <><Button big kind="bad" onClick={() => grade(1)}>{t('session.forgot')}</Button><Button big kind="good" onClick={() => grade(3)}>{t('session.knew')}</Button></>
+          ? <><Button big kind="bad" onClick={() => onGrade(1)}>{t('session.forgot')}</Button><Button big kind="good" onClick={() => onGrade(3)}>{t('session.knew')}</Button></>
           : <Button big kind="primary" onClick={show}>{t('session.show')}</Button>}
       </Actions>
     </div>
@@ -126,8 +123,10 @@ function Which({ word }: { word: Word }) {
 
 /** Meaning and sound: what is known before writing. Without a recording the reading stands in for the sound. */
 function Prompt({ word, reading }: { word: Word; reading?: boolean }) {
-  return <div class="cluster middle"><PlayButton id={word.id} />{(reading || !hasClip(word.id)) && <Reading word={word} />}<p class="gloss">{word.pos && <span class="muted">{word.pos} </span>}{word.en}</p></div>
+  return <div class="cluster middle"><PlayButton id={word.id} />{(reading || !hasClip(word.id)) && <Reading word={word} />}<p class="gloss">{word.pos && <span class="muted">{word.pos} </span>}{reading ? word.en : masked(word)}</p></div>
 }
+/** Some meanings mention a character of the word, as in a measure word. */
+const masked = (w: Word) => [...w.en].map((c) => (c > '\u3400' && w.zh.includes(c) ? '□' : c)).join('')
 const Reading = ({ word }: { word: Word }) => <Zh toks={word.forms[0]!.toks.map((k) => (typeof k === 'string' ? k : ['', k[1], k[2]]))} size="m" pinyin />
 
 function Write({ word, onGrade }: { word: Word; onGrade: (g: Grade, x: { miss: number; hint: boolean; reveal: boolean }) => void }) {

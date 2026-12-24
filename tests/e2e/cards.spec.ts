@@ -117,17 +117,24 @@ test('a double tap does not skip the next new word', async ({ page }) => {
   expect(seen[1]).not.toBe(''); expect(order.filter((x) => seen.includes(x)).slice(0, 2)).toEqual(seen); expect(order.indexOf(seen[1]!) - order.indexOf(seen[0]!)).toBe(1)
 })
 
+test('each card plays its sound when it appears', async ({ page }) => {
+  await page.addInitScript(() => { const w = window as unknown as { plays: number }; w.plays = 0; const p = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { w.plays++; return p.call(this) } })
+  await openApp(page, new FakeGitHub({ audio: true }), { hash: '#/session' })
+  const next = page.getByRole('button', { name: 'Next', exact: true }), plays = () => page.evaluate(() => (window as unknown as { plays: number }).plays)
+  for (let i = 1; i <= 3; i++) { await expect.poll(plays).toBe(i); await page.waitForTimeout(330); await next.click() }
+})
+
 test('Learn to write leads through the words of the lesson and remembers them', async ({ page }) => {
   await openApp(page, new FakeGitHub())
   const row = page.getByRole('link', { name: /^Learn to write/ }), count = async () => Number(/(\d+) new/.exec((await row.textContent())!)?.[1])
   const before = await count(); expect(before).toBeGreaterThan(1)
   await row.click()
-  const title = await page.locator('.zhs').first().textContent()
+  const title = await page.locator('.zhs').first().textContent(); await page.waitForTimeout(330)
   for (let i = 0; i < 4 && (await page.locator('.zhs').first().textContent()) === title; i++) {
     const c = [...(title!.match(/[\u4e00-\u9fff]/g) ?? [])].filter((x, j, a) => a.indexOf(x) === j)[i]!
     await page.getByRole('button', { name: 'Trace', exact: true }).last().click(); await drawChar(page, medians(c))
     await page.getByRole('button', { name: 'Recall' }).last().click(); await drawChar(page, medians(c))
-    await page.getByRole('button', { name: 'Next', exact: true }).click()
+    await page.getByRole('button', { name: 'Next', exact: true }).click(); await page.waitForTimeout(330)
   }
   expect(await page.locator('.zhs').first().textContent()).not.toBe(title)
   await page.goto('/#/today'); await page.reload(); expect(await count()).toBe(before - 1)

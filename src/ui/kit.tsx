@@ -4,6 +4,7 @@ import { hasClip } from '../core/content'
 import { settings, strokesOf } from '../core/store'
 import type { Tok } from '../core/types'
 import { SHOW_HELP, t, type StringKey } from '../strings'
+import { settle } from './settle'
 
 /**
  * The shared components. Screens are assembled from these; looks live in styles/theme.css (values) and
@@ -51,7 +52,7 @@ export function Section({ title, aside, children }: Kids & { title?: ComponentCh
 }
 /** `foot` stays at the bottom while the content scrolls. */
 export function FullScreen({ title, onClose, right, foot, children }: Kids & { title?: ComponentChildren; onClose: () => void; right?: ComponentChildren; foot?: ComponentChildren }) {
-  return <div class="full"><header class="topbar"><Button kind="quiet" icon="close" label={t('common.close')} onClick={onClose} /><div class="grow">{title}</div>{right}</header><div class="body">{children}</div>{foot && <div class="foot">{foot}</div>}</div>
+  return <div class="full"><header class="topbar"><Button kind="quiet" icon="close" label={t('common.close')} onClick={() => { settle(); onClose() }} /><div class="grow">{title}</div>{right}</header><div class="body">{children}</div>{foot && <div class="foot">{foot}</div>}</div>
 }
 export const Panel = ({ children }: Kids) => <div class="panel">{children}</div>
 export const Stack = ({ gap, children }: Kids & { gap?: 'tight' | 'loose' }) => <div class={cx('stack', gap)}>{children}</div>

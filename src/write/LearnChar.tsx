@@ -1,7 +1,8 @@
-import { useState } from 'preact/hooks'
+import { useLayoutEffect, useState } from 'preact/hooks'
 import type { CharData } from '../core/types'
 import { t } from '../strings'
 import { Actions, Button, Help, Seg } from '../ui/kit'
+import { settle } from '../ui/settle'
 import type { Miss } from './match'
 import { StrokePlayer } from './StrokePlayer'
 import { Cell, WritePad } from './WritePad'
@@ -16,6 +17,7 @@ export function LearnChar({ data, onDone, doneLabel }: { data: CharData; onDone:
   const [miss, setMiss] = useState<Miss | null>(null)
   const [finished, setFinished] = useState(false)
   const [hint, setHint] = useState(0)
+  useLayoutEffect(settle, [])
   const go = (s: Step) => { setStep(s); setMiss(null); setFinished(false); setHint(0); setN(1); setRun((r) => r + 1) }
   return (
     <div class="writer">

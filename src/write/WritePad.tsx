@@ -1,3 +1,4 @@
+import { effect } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { settings } from '../core/store'
@@ -11,15 +12,26 @@ import { StrokePlayer } from './StrokePlayer'
 export interface WriteResult { misses: number; hint: boolean; reveal: boolean; ink: InkStroke[] }
 export interface InkStroke { pts: Pt[]; w: number[] }
 
-/** Set once the Pencil has touched any pad in this launch: from then on fingers and palms are ignored. */
-let penSeen = false
+/** Set once the Pencil has touched any pad: from then on fingers and palms are ignored, also after a restart. Turning finger drawing on again clears it. */
+const PEN = 'cn-app.pencil'
+let penSeen = (() => { try { return localStorage.getItem(PEN) === '1' } catch { return false } })()
+const setPen = (on: boolean) => { if (penSeen !== on) { penSeen = on; try { if (on) localStorage.setItem(PEN, '1'); else localStorage.removeItem(PEN) } catch { /* storage blocked: known until the next launch */ } } }
+let fingers = settings.peek().fingerDraw
+effect(() => { const now = settings.value.fingerDraw; if (now && !fingers) setPen(false); fingers = now })
+
+/** The colours of a canvas do not follow the theme by themselves. */
+function useRepaint(paint: () => void) {
+  const f = useRef(paint); f.current = paint
+  useEffect(() => { const m = matchMedia('(prefers-color-scheme: dark)'), g = () => f.current(); m.addEventListener('change', g); return () => m.removeEventListener('change', g) }, [])
+}
 
 interface Props {
   data: CharData
   /** recall: empty cell. trace: the model is visible underneath. */
   mode: 'recall' | 'trace'
   onDone: (r: WriteResult) => void
-  onMiss?: (why: Miss) => void
+  /** why a stroke was refused; null once a stroke is accepted */
+  onMiss?: (why: Miss | null) => void
   /** Changing these numbers triggers the action (hint for the next stroke / give up and trace). */
   hintTick?: number
   reveal?: boolean
@@ -58,6 +70,8 @@ export function WritePad({ data, mode, onDone, onMiss, hintTick = 0, reveal = fa
     for (const s of st.current.ink) drawInk(g, s, k)
   }
 
+  useRepaint(redraw)
+
   useEffect(() => {
     const c = canvas.current!
     const ink = getComputedStyle(c), min = Number(ink.getPropertyValue('--ink-min')) || 16, range = Number(ink.getPropertyValue('--ink-range')) || 26
@@ -81,7 +95,7 @@ export function WritePad({ data, mode, onDone, onMiss, hintTick = 0, reveal = fa
       const pen = e.pointerType === 'pen', touch = e.pointerType === 'touch'
       if (touch && (penSeen || !settings.value.fingerDraw || e.width > 60 || e.height > 60)) return
       if (live) { if (pen && isTouch) cancel(); else return } // the hand came down before the tip
-      if (pen) penSeen = true
+      if (pen) setPen(true)
       e.preventDefault()
       id = e.pointerId; isTouch = touch; live = { pts: [], w: [] }; lastT = 0
       box = c.getBoundingClientRect(); g = ctx(); g.strokeStyle = color(); g.lineCap = g.lineJoin = 'round'
@@ -117,7 +131,7 @@ export function WritePad({ data, mode, onDone, onMiss, hintTick = 0, reveal = fa
     const x = st.current, i = x.ink.length
     const v = matchStroke(s.pts, data, i, x.ink.map((q) => q.pts), settings.value.strokeTolerance)
     if (v.ok) {
-      x.ink.push(s); x.onStroke = 0; setHintFor(-1); redraw(); setIndex(x.ink.length)
+      x.ink.push(s); x.onStroke = 0; setHintFor(-1); redraw(); setIndex(x.ink.length); cb.current.onMiss?.(null)
       if (x.ink.length === data.strokes.length) { x.done = true; cb.current.onDone({ misses: x.misses, hint: x.hint, reveal: x.reveal, ink: x.ink }) }
       return
     }
@@ -175,10 +189,11 @@ export function drawInk(g: CanvasRenderingContext2D, s: InkStroke, k: number) {
 /** Her finished character, small. */
 export function Ink({ ink, size }: { ink: InkStroke[]; size?: ZhSize }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  useLayoutEffect(() => {
+  const paint = () => {
     const c = ref.current!, n = c.width = c.height = c.clientWidth * Math.min(3, window.devicePixelRatio || 1)
     const g = c.getContext('2d')!; g.strokeStyle = g.fillStyle = getComputedStyle(c).color
     for (const s of ink) drawInk(g, s, n / 1024)
-  }, [ink, size])
+  }
+  useLayoutEffect(paint, [ink, size]); useRepaint(paint)
   return <canvas ref={ref} class={`glyph ${size ?? ''}`} role="img" aria-label={t('write.own')} />
 }

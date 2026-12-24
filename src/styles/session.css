@@ -10,5 +10,5 @@
 .outcome.g1 { color: var(--color-bad); } .outcome.g2 { color: var(--color-warn); } .outcome.g3 { color: var(--color-good); }
 figure { margin: 0; }
 .blank { display: inline-block; width: var(--space-7); height: var(--zh-m); border-bottom: var(--focus) solid var(--color-accent); }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); width: min(100%, var(--pad-max)); }
+.choices { justify-self: center; display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); width: min(100%, var(--pad-max)); }
 .choices .btn { font-size: var(--zh-m); }

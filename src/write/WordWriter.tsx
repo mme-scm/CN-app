@@ -38,7 +38,7 @@ export function WordWriter({ word, onDone }: { word: string; onDone: (r: WordRes
       <p class="padmsg" role="status">{miss && t(`write.${miss}`)}</p>
       <Actions>
         <Button big icon="hint" disabled={reveal} onClick={() => { setSum({ ...sum, asked: true }); setHint(hint + 1) }}>{t('write.hint')}</Button>
-        <Button big icon="eye" disabled={show} onClick={() => { setSum({ ...sum, reveal: true }); setReveal(true); setShow(true); setMiss(null) }}>{reveal ? t('write.again') : t('write.reveal')}</Button>
+        <Button big icon="eye" onClick={() => { if (show) return setShow(false); setSum({ ...sum, reveal: true }); setReveal(true); setShow(true); setMiss(null) }}>{show ? t('write.trace') : reveal ? t('write.again') : t('write.reveal')}</Button>
       </Actions>
     </div>
   )
