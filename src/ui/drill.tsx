@@ -51,11 +51,16 @@ export function useKeys(handler: (e: KeyboardEvent) => boolean | void) {
 }
 /** Going on to the next question: by itself after a right answer, unless she does something with it first. */
 export function useAdvance(next: () => void) {
-  const f = useRef(next), id = useRef(0)
+  const f = useRef(next), run = useRef(0)
   f.current = next
-  const cancel = () => clearTimeout(id.current)
+  const cancel = () => { run.current++ }
   useEffect(() => cancel, [])
-  return { soon: () => { cancel(); id.current = window.setTimeout(() => f.current(), AUTO_NEXT_MS) }, cancel, now: () => { cancel(); f.current() } }
+  /** `sound`: a clip now playing, which is heard to its end first. */
+  const soon = (sound?: Promise<unknown>) => {
+    const mine = ++run.current
+    void Promise.all([new Promise((done) => setTimeout(done, AUTO_NEXT_MS)), sound]).then(() => { if (mine === run.current) f.current() })
+  }
+  return { soon, cancel, now: () => { cancel(); f.current() } }
 }
 
 /** Contours of the tones: level, rising, dipping, falling; a dot for the neutral tone. */

@@ -30,12 +30,14 @@
 .zy .bpmf .sym { grid-column: 2; }
 .zy .bpmf .mark { grid-column: 3; }
 .zline { font: var(--weight-normal) var(--zhuyin-l)/var(--leading-tight) var(--font-zhuyin); }
-.symcard { display: grid; justify-items: center; gap: var(--space-2); }
+.symcard { display: grid; justify-items: center; align-content: start; gap: var(--space-2); }
 .symrow { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
 .symrow .symcard { min-width: var(--tap); gap: 0; }
+@media (max-width: 640px) { .symrow { column-gap: var(--space-1); } }
 /* syllable being put together, or the right one beside hers; room for three symbols and the dot */
 .compose { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-4) var(--space-6); min-height: calc(var(--zhuyin-xl) * 3.6); }
 .compose > .symcard { align-self: end; }
+.later { visibility: hidden; } /* keeps its place until the answer */
 .symcards { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5) var(--space-6); }
 
 /* Zhuyin keyboard: filled column by column it is the standard one, whose columns run ㄅㄆㄇㄈ, ㄉㄊㄋㄌ, …

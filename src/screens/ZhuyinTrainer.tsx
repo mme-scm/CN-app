@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { play, playAll, stop } from '../core/audio'
+import { hasClip } from '../core/content'
 import { append } from '../core/log'
 import { eraseZhuyin, learnQuestions, pinyinPreview, shuffle, splitZhuyin, TONE_MARK, typeZhuyin, Z_PINYIN, zhuyinQuestions, zhuyinReady, zhuyinSyllables, zhuyinToPinyin, type ZMode, type ZQuestion } from '../core/drills'
 import { comparePinyin, type Tone } from '../core/phonetics'
 import { eligible } from '../core/queue'
-import { deck, state } from '../core/store'
+import { deck, settings, state } from '../core/store'
 import { ZHUYIN_FINALS, ZHUYIN_GROUPS, ZHUYIN_KEYS, ZHUYIN_SPELLINGS, ZHUYIN_TONES, type ZhuyinGroup } from '../data/zhuyin'
 import { t } from '../strings'
 import { Drill, leave, ToneMark, useAdvance, useKeys, useTimer } from '../ui/drill'
-import { Actions, Bpmf, Button, Cluster, Field, FullScreen, Help, Page, Row, Rows, Section, Seg, Stack, Table, Text, Zh } from '../ui/kit'
+import { Actions, Bpmf, Button, Cluster, Field, FullScreen, Help, Page, PlayButton, Row, Rows, Section, Seg, Stack, Table, Text, Zh } from '../ui/kit'
+import { settle } from '../ui/settle'
 
 const ROUND = 16
 /** A missed question comes back after this many others. */
@@ -16,11 +20,16 @@ const TONES = [1, 2, 3, 4, 5] as const
 const isTone = (item: string) => item.startsWith('tone:')
 const ZHUYIN = { lang: 'zh-Hant-TW' } as const
 
+/** Recording of a symbol or of a compound final. Lesson 1 may bring them; without them nothing here plays or shows. */
+const clipOf = (z: string) => `${[...z].length > 1 ? 'fin' : 'zy'}.${z}`
+const hasSound = (z: string) => hasClip(clipOf(z))
+const Sound = ({ z }: { z: string }) => <PlayButton id={clipOf(z)} label={t('zhuyin.play', { symbol: z })} />
+
 /** Zhuyin set as in print: symbols from top to bottom, tone mark at the side. */
 const Zy = ({ z, xl }: { z: string; xl?: boolean }) => <span class={xl ? 'zy xl' : 'zy'} role="img" aria-label={z} {...ZHUYIN}><Bpmf z={z} /></span>
 /** Zhuyin in one line. */
 const Line = ({ z }: { z: string }) => <span class="zline" {...ZHUYIN}>{z}</span>
-const Card = ({ z, py, xl }: { z: string; py: string; xl?: boolean }) => <div class="symcard"><Zy z={z} xl={xl} /><Text>{py}</Text></div>
+const Card = ({ z, py, xl, children }: { z: string; py: string; xl?: boolean; children?: ComponentChildren }) => <div class="symcard"><Zy z={z} xl={xl} /><Text>{py}</Text>{children}</div>
 const cardOf = (item: string): { z: string; py: string } => {
   const tone = ZHUYIN_TONES.find((x) => x.item === item)
   if (tone) return { z: tone.zhuyin, py: tone.pinyin }
@@ -43,27 +52,11 @@ export function ZhuyinTrainer() {
   const run = (make: () => ZQuestion[]) => setStage({ at: 'round', questions: make(), again: make, key: Date.now() })
 
   if (stage.at === 'round') return <Round key={stage.key} questions={stage.questions} typing={typing} syls={syls} again={() => run(stage.again)} onClose={home} />
-  if (stage.at === 'learn') {
-    const g = stage.group
-    return (
-      <FullScreen onClose={home}>
-        <Page title={isTone(g.items[0]!) ? t('zhuyin.tones') : t('zhuyin.symbols')}>
-          <div class="symcards">
-            {g.items.map((i) => {
-              const at = [...syls].find(([z]) => !isTone(i) && splitZhuyin(z)[0].includes(i))
-              return <div class="symcard" key={i}><Card {...cardOf(i)} xl />{at && <Zh toks={at[1].word.forms[0]!.toks} zhuyin pinyin />}</div>
-            })}
-          </div>
-          {isTone(g.items[0]!) && <Help k="help.zhuyin.tones" />}
-          <Actions><Button kind="primary" big onClick={() => run(() => learnQuestions(g, state.value.zhuyin, keys, Math.random))}>{t('drill.start')}</Button></Actions>
-        </Page>
-      </FullScreen>
-    )
-  }
+  if (stage.at === 'learn') return <Learn group={stage.group} syls={syls} start={() => run(() => learnQuestions(stage.group, state.value.zhuyin, keys, Math.random))} onClose={home} />
 
   const next = ZHUYIN_GROUPS.find((g) => !g.items.every((i) => tally.has(i)))
-  const ready = zhuyinReady(tally, keys)
-  const modes: [ZMode, string][] = [['mixed', t('zhuyin.mixed')], ['symbols', t('zhuyin.symbols')], ['syllables', t('zhuyin.syllables')], ['build', t('zhuyin.build')], ['tones', t('zhuyin.tones')]]
+  const ready = zhuyinReady(tally, keys, hasSound)
+  const modes: [ZMode, string][] = [['mixed', t('zhuyin.mixed')], ['symbols', t('zhuyin.symbols')], ...(Object.keys(Z_PINYIN).some(hasSound) ? [['hear', t('zhuyin.hear')] as [ZMode, string]] : []), ['syllables', t('zhuyin.syllables')], ['build', t('zhuyin.build')], ['tones', t('zhuyin.tones')]]
   return (
     <FullScreen onClose={leave}>
       <Page title={t('act.zhuyin')} aside={<Seg label={t('zhuyin.view')} value={view} options={[['practice', t('zhuyin.practice')], ['table', t('zhuyin.table')]]} onChange={setView} />}>
@@ -71,7 +64,7 @@ export function ZhuyinTrainer() {
           <>
             {next && <Actions><Button kind="primary" big onClick={() => setStage({ at: 'learn', group: next })}>{t('zhuyin.next')}</Button></Actions>}
             <Section title={t('zhuyin.practice')}>
-              <Cluster>{modes.map(([m, label]) => <Button key={m} big disabled={!ready[m]} onClick={() => run(() => zhuyinQuestions(m, state.value.zhuyin, keys, ROUND, Math.random))}>{label}</Button>)}</Cluster>
+              <Cluster>{modes.map(([m, label]) => <Button key={m} big disabled={!ready[m]} onClick={() => run(() => zhuyinQuestions(m, state.value.zhuyin, keys, ROUND, Math.random, hasSound))}>{label}</Button>)}</Cluster>
               {!ready.syllables && <Help k="help.zhuyin.syllables" />}
               {ready.syllables && <Cluster><Text small muted>{t('zhuyin.answerBy')}</Text><Seg label={t('zhuyin.answerBy')} value={typing ? 'type' : 'choose'} options={[['choose', t('zhuyin.choose')], ['type', t('zhuyin.type')]]} onChange={(v) => setTyping(v === 'type')} /></Cluster>}
             </Section>
@@ -95,11 +88,32 @@ export function ZhuyinTrainer() {
   )
 }
 
+/** A few new symbols, heard one after the other, each with a word from the lessons. */
+function Learn({ group: g, syls, start, onClose }: { group: ZhuyinGroup; syls: ReturnType<typeof zhuyinSyllables>; start: () => void; onClose: () => void }) {
+  useLayoutEffect(settle, [])
+  useEffect(() => { if (settings.value.autoplay) void playAll(g.items.filter(hasSound).map(clipOf)); return stop }, [])
+  return (
+    <FullScreen onClose={onClose}>
+      <Page title={isTone(g.items[0]!) ? t('zhuyin.tones') : t('zhuyin.symbols')}>
+        <div class="symcards">
+          {g.items.map((i) => {
+            const at = [...syls].find(([z]) => !isTone(i) && splitZhuyin(z)[0].includes(i))
+            return <div class="symcard" key={i}><Card {...cardOf(i)} xl><Sound z={i} /></Card>{at && <Zh toks={at[1].word.forms[0]!.toks} zhuyin pinyin />}</div>
+          })}
+        </div>
+        {isTone(g.items[0]!) && <Help k="help.zhuyin.tones" />}
+        <Actions><Button kind="primary" big onClick={start}>{t('drill.start')}</Button></Actions>
+      </Page>
+    </FullScreen>
+  )
+}
+
 function Reference() {
-  const line = (z: string) => <Line z={z} />
+  const line = (z: string) => <Cluster><Line z={z} /><Sound z={z} /></Cluster>
+  useEffect(() => stop, [])
   return (
     <>
-      <Section title={t('zhuyin.symbols')}><Rows>{ZHUYIN_GROUPS.filter((g) => !isTone(g.items[0]!)).map((g) => <Row key={g.id}><div class="symrow">{g.items.map((i) => <Card key={i} {...cardOf(i)} />)}</div></Row>)}</Rows></Section>
+      <Section title={t('zhuyin.symbols')}><Rows>{ZHUYIN_GROUPS.filter((g) => !isTone(g.items[0]!)).map((g) => <Row key={g.id}><div class="symrow">{g.items.map((i) => <Card key={i} {...cardOf(i)}><Sound z={i} /></Card>)}</div></Row>)}</Rows></Section>
       <Section title={t('zhuyin.tones')}><Rows><Row><div class="symrow">{ZHUYIN_TONES.map((x) => <Card key={x.item} z={x.zhuyin} py={x.pinyin} />)}</div></Row></Rows><Help k="help.zhuyin.tones" /></Section>
       <Section title={t('zhuyin.spelling')}><Rows>{(['alone', 'jqx', 'bpmf'] as const).map((set) => <Row key={set}><div class="symrow">{ZHUYIN_SPELLINGS.filter((x) => x.set === set).map((x) => <Card key={x.z} z={x.z} py={x.pinyin} />)}</div></Row>)}</Rows></Section>
       <Section title={t('zhuyin.finals')}><Table label={t('zhuyin.finals')} head={[t('zhuyin.bpmf'), t('zhuyin.alone'), t('zhuyin.after')]} rows={ZHUYIN_FINALS.map((f) => [line(f.z), f.alone, f.after])} /></Section>
@@ -119,9 +133,11 @@ function Round({ questions, typing, syls, again, onClose }: { questions: ZQuesti
   const q = now?.q
   const typed = q?.kind === 'syllable' && typing
   const py = q ? pinyinOf(q.z) : ''
+  const symbol = q?.kind === 'read' || q?.kind === 'find' || q?.kind === 'hear'
 
   const advance = useAdvance(() => {
     if (!answer || !now) return
+    stop()
     const rest = queue.slice(1)
     if (!answer.ok) rest.splice(RETRY_AFTER, 0, { q: { ...now.q, options: shuffle(now.q.options, Math.random) }, retry: true })
     setQueue(rest); setAnswer(null); setDraft('')
@@ -131,7 +147,8 @@ function Round({ questions, typing, syls, again, onClose }: { questions: ZQuesti
     // Only the first try says something about what she knows; the retry follows right after the answer was shown.
     if (!now.retry) { void append({ k: 'zhuyin', item: q.item, ok }); if (!ok) setMissed([...missed, q]) }
     setAnswer({ ok, got })
-    if (ok) advance.soon()
+    const sound = symbol && hasSound(q.z) && (settings.value.autoplay || q.kind === 'hear') ? play(clipOf(q.z)) : undefined
+    if (ok) advance.soon(sound)
   }
   const submit = () => {
     if (answer) return advance.now()
@@ -140,9 +157,12 @@ function Round({ questions, typing, syls, again, onClose }: { questions: ZQuesti
     else give(draft.trim(), comparePinyin(draft, [py]) === 'exact')
   }
   const type = (key: string) => { if (!answer) setDraft((d) => typeZhuyin(d, key)) }
-  useEffect(() => { if (typed) form.current?.querySelector('input')?.focus() }, [queue])
+  useLayoutEffect(settle, [queue])
+  useEffect(() => { if (typed) form.current?.querySelector('input')?.focus(); if (q?.kind === 'hear') void play(clipOf(q.z)) }, [queue])
+  useEffect(() => stop, [])
   useKeys((e) => {
     if (!q) return
+    if (e.key === ' ' && q.kind === 'hear') { advance.cancel(); void play(clipOf(q.z)); return true }
     if (e.key === 'Enter' || (e.key === ' ' && (answer || q.kind === 'build'))) { submit(); return true }
     if (answer) return
     if (q.kind === 'build') {
@@ -174,16 +194,18 @@ function Round({ questions, typing, syls, again, onClose }: { questions: ZQuesti
   const giveTone = (k: Tone) => give(TONE_MARK[k], k === tone)
   const word = syls.get(q.z)?.word
   const example = answer && word && <Stack gap="tight"><Zh toks={word.forms[0]!.toks} zhuyin pinyin /><Text small muted>{word.en}</Text></Stack>
-  const symbol = q.kind === 'read' || q.kind === 'find'
   const mark = (right: boolean, mine: boolean) => ({ kind: answer && right ? 'good' as const : answer && mine ? 'bad' as const : undefined, icon: mine && answer ? (right ? 'check' as const : 'close' as const) : undefined })
   const label = (o: string) => (symbol ? Z_PINYIN[o]! : pinyinOf(o))
   const open = queue.filter((x) => !x.retry).length
 
   return (
-    <Drill title={t('act.zhuyin')} i={questions.length - open + (now.retry ? 0 : 1)} n={questions.length} hold={advance.cancel} onClose={onClose} top={typed}
+    <Drill title={t('act.zhuyin')} i={questions.length - open + (now.retry ? 0 : 1)} n={questions.length} hold={advance.cancel} onClose={onClose} top={typed || q.kind === 'hear'}
       stage={
         <>
-          {q.kind === 'read' || q.kind === 'syllable' || q.kind === 'tone' ? <Zy z={q.z} xl /> : q.kind !== 'build' && <p class="ask">{symbol ? Z_PINYIN[q.z] : py}</p>}
+          {/* Before the answer its name must not tell the symbol. */}
+          {q.kind === 'hear' && <PlayButton id={clipOf(q.z)} label={answer ? t('zhuyin.play', { symbol: q.z }) : undefined} big />}
+          {q.kind === 'read' || q.kind === 'syllable' || q.kind === 'tone' || (q.kind === 'hear' && answer) ? <Zy z={q.z} xl /> : q.kind !== 'build' && q.kind !== 'hear' && <p class="ask">{symbol ? Z_PINYIN[q.z] : py}</p>}
+          {symbol && q.kind !== 'hear' && hasSound(q.z) && <div class={answer ? undefined : 'later'}><Sound z={q.z} /></div>}
           {typed && <form ref={form} onSubmit={(e) => { e.preventDefault(); submit() }}><Field label={t('zhuyin.pinyin')} value={draft} onInput={setDraft} /></form>}
           {q.kind === 'build' && (
             <div class="compose">
@@ -205,7 +227,7 @@ function Round({ questions, typing, syls, again, onClose }: { questions: ZQuesti
           ) : !typed && (
             <div class="choices">
               {q.options.map((o) => {
-                const zh = q.kind === 'find' || q.kind === 'mark'
+                const zh = q.kind === 'find' || q.kind === 'hear' || q.kind === 'mark'
                 return (
                   <Button key={o} big label={zh ? o : label(o)} {...mark(o === q.z, answer?.got === o)} onClick={() => give(o, o === q.z)}>
                     {(zh || answer) && <Line z={o} />}{(!zh || (answer && symbol)) && <span>{label(o)}</span>}

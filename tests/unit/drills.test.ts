@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  acceptedReadings, blankText, blankToks, checkPinyin, confusable, contrastWord, dictationItems, drillTally, eraseZhuyin, isSyllable, joinZhuyin, learnQuestions, lookalikeSets, markOptions, need, nextLookalike, nextTone, pinyinPreview, readable, sample, samePattern, seeded,
+  acceptedReadings, blankText, blankToks, checkPinyin, confusable, contrastWord, dictationItems, drillTally, eraseZhuyin, isSyllable, joinZhuyin, learnQuestions, lookalikeSets, markOptions, need, nextLookalike, nextTone, pinyinPreview, readable, sample, samePattern, seeded, soundsLike,
   splitZhuyin, syllableDistractors, syllables, symbolDistractors, toneItems, tonePattern, typeZhuyin, Z_PINYIN, zhuyinItem, zhuyinQuestions, zhuyinReady, zhuyinSyllables, zhuyinToPinyin, type LookQuestion, type Tally, type ToneItem,
 } from '../../src/core/drills'
 import { eventId } from '../../src/core/log'
@@ -168,7 +168,7 @@ describe('Zhuyin drills', () => {
     const syls = [...zhuyinSyllables(words).keys()]
     const tally = new Map<string, Tally>([...met, 'tone:ˉ', 'tone:ˊ', 'tone:ˇ', 'tone:ˋ', 'tone:˙'].map((z) => [z, { n: 20, ok: 20 }]))
     tally.set('ㄙ', { n: 20, ok: 4 })
-    expect(Object.values(zhuyinReady(tally, syls)).every(Boolean)).toBe(true)
+    expect(Object.values(zhuyinReady(tally, syls, () => true)).every(Boolean)).toBe(true)
     let weak = 0, other = 0
     for (let seed = 0; seed < 200; seed++) {
       const q = zhuyinQuestions('mixed', tally, syls, 16, seeded(seed))
@@ -183,6 +183,32 @@ describe('Zhuyin drills', () => {
     const q = zhuyinQuestions('symbols', tally, [], 16, seeded(5))
     expect(q).toHaveLength(8)
     for (const z of tally.keys()) expect(q.filter((x) => x.item === z).map((x) => x.kind).sort()).toEqual(['find', 'read'])
+  })
+  it('by ear: options that sound alike, the closest always, four different ones; ㄜ and ㄝ never together', () => {
+    for (const z of met) expect(soundsLike(z).length >= 3 && soundsLike(z).every((c) => met.has(c) && c !== z)).toBe(true)
+    for (const [a, b] of ['ㄓㄗ', 'ㄔㄘ', 'ㄕㄙ', 'ㄣㄥ', 'ㄢㄤ', 'ㄅㄆ', 'ㄉㄊ', 'ㄍㄎ', 'ㄐㄑ', 'ㄧㄩ']) { expect(soundsLike(a!)[0]).toBe(b); expect(soundsLike(b!)[0]).toBe(a) }
+    expect(soundsLike('ㄖ')[0]).toBe('ㄌ'); expect(soundsLike('ㄌ')).toContain('ㄖ'); expect(soundsLike('ㄜ').includes('ㄝ') || soundsLike('ㄝ').includes('ㄜ')).toBe(false)
+  })
+  it('a round by ear asks symbols she has met and that have a recording, under the same log keys', () => {
+    const tally = new Map<string, Tally>([...met, 'tone:ˊ'].map((z) => [z, { n: 20, ok: 20 }])), clip = (z: string) => z !== 'ㄦ'
+    tally.set('ㄙ', { n: 20, ok: 4 })
+    const count = new Map<string, number>()
+    for (let seed = 0; seed < 200; seed++) {
+      const q = zhuyinQuestions('hear', tally, [], 16, seeded(seed), clip)
+      expect(q).toHaveLength(16); expect(new Set(q.map((x) => x.item)).size).toBe(16)
+      for (const x of q) {
+        expect(x.kind).toBe('hear'); expect(x.item).toBe(x.z); expect(x.z).not.toBe('ㄦ')
+        expect(new Set(x.options).size).toBe(4); expect(x.options).toContain(x.z); expect(x.options).toContain(soundsLike(x.z)[0])
+        count.set(x.z, (count.get(x.z) ?? 0) + 1)
+      }
+    }
+    expect(count.get('ㄙ')!).toBeGreaterThan(1.8 * count.get('ㄅ')!); expect(count.size).toBe(36)
+  })
+  it('a round by ear is offered only with recordings of enough symbols she has met', () => {
+    const tally = new Map<string, Tally>(['ㄅ', 'ㄆ', 'ㄇ', 'ㄈ'].map((z) => [z, { n: 1, ok: 1 }]))
+    expect(zhuyinReady(tally, [], () => true).hear).toBe(true); expect(zhuyinReady(tally, []).hear).toBe(false); expect(zhuyinReady(tally, [], (z) => z !== 'ㄅ').hear).toBe(false)
+    // The other rounds do not change with recordings.
+    for (const mode of ['mixed', 'symbols'] as const) expect(zhuyinQuestions(mode, tally, [], 16, seeded(4), () => true)).toEqual(zhuyinQuestions(mode, tally, [], 16, seeded(4)))
   })
   it('names what a logged answer was about: symbol, syllable with its Pinyin, or tone', () => {
     expect(zhuyinItem('ㄔ')).toEqual({ z: 'ㄔ' })

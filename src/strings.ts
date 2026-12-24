@@ -252,6 +252,8 @@ export const STRINGS = {
   'zhuyin.next': 'New symbols',
   'zhuyin.mixed': 'Mixed',
   'zhuyin.symbols': 'Symbols',
+  'zhuyin.hear': 'By ear',
+  'zhuyin.play': 'Play {symbol}',
   'zhuyin.syllables': 'Syllables',
   'zhuyin.build': 'Keyboard',
   'zhuyin.tones': 'Tone marks',

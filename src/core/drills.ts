@@ -130,6 +130,14 @@ const CONFUSABLE: Record<string, string> = {
   ㄢ: 'ㄤㄣㄞㄦ', ㄣ: 'ㄥㄢㄋㄦ', ㄤ: 'ㄢㄥㄞㄦ', ㄥ: 'ㄣㄤㄙㄦ', ㄦ: 'ㄜㄤㄢㄥ',
 }
 export const confusable = (z: string) => [...(CONFUSABLE[z] ?? '')]
+/** Symbols that sound alike when read aloud, the closest first. Shapes play no part here. */
+const SOUNDS_LIKE: Record<string, string> = {
+  ㄅ: 'ㄆㄉㄈㄇ', ㄆ: 'ㄅㄊㄈㄇ', ㄇ: 'ㄈㄋㄅㄆ', ㄈ: 'ㄏㄇㄆㄅ', ㄉ: 'ㄊㄍㄌㄅ', ㄊ: 'ㄉㄎㄆㄘ', ㄋ: 'ㄌㄖㄇㄉ', ㄌ: 'ㄖㄋㄉㄜ', ㄍ: 'ㄎㄉㄏㄜ', ㄎ: 'ㄍㄊㄏㄜ', ㄏ: 'ㄈㄎㄍㄜ',
+  ㄐ: 'ㄑㄒㄓㄗ', ㄑ: 'ㄐㄒㄔㄘ', ㄒ: 'ㄕㄑㄙㄐ', ㄓ: 'ㄗㄔㄐㄖ', ㄔ: 'ㄘㄓㄑㄕ', ㄕ: 'ㄙㄒㄔㄖ', ㄖ: 'ㄌㄓㄕㄋ', ㄗ: 'ㄓㄘㄐㄙ', ㄘ: 'ㄔㄗㄑㄙ', ㄙ: 'ㄕㄘㄒㄗ',
+  ㄧ: 'ㄩㄟㄝㄐ', ㄨ: 'ㄛㄡㄩㄈ', ㄩ: 'ㄧㄨㄟㄑ', ㄚ: 'ㄤㄢㄠㄞ', ㄛ: 'ㄡㄨㄜㄠ', ㄜ: 'ㄦㄛㄥㄡ', ㄝ: 'ㄟㄞㄧㄚ', ㄞ: 'ㄟㄢㄝㄚ', ㄟ: 'ㄝㄞㄧㄣ', ㄠ: 'ㄡㄤㄚㄛ', ㄡ: 'ㄛㄠㄨㄥ',
+  ㄢ: 'ㄤㄣㄞㄚ', ㄣ: 'ㄥㄢㄟㄦ', ㄤ: 'ㄢㄥㄠㄚ', ㄥ: 'ㄣㄤㄡㄦ', ㄦ: 'ㄜㄥㄣㄚ',
+}
+export const soundsLike = (z: string) => [...(SOUNDS_LIKE[z] ?? '')]
 
 /** Syllables of standard Mandarin (Ministry of Education dictionaries), so that no impossible one is ever offered. */
 const REAL = new Set(('a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu ca cai can cang cao ce cen ceng cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan chuang chui chun chuo ci cong cou cu cuan cui cun cuo ' +
@@ -168,8 +176,8 @@ export function zhuyinSyllables(words: Iterable<Word>): Map<string, { word: Word
 }
 
 /** Three other symbols: the closest one always, symbols she has met before the rest. */
-export function symbolDistractors(z: string, met: ReadonlySet<string>, rand: Rand, k = 3): string[] {
-  const [first, ...rest] = confusable(z)
+export function symbolDistractors(z: string, met: ReadonlySet<string>, rand: Rand, k = 3, near = confusable(z)): string[] {
+  const [first, ...rest] = near
   return first ? [first, ...sample(rest, k - 1, (x) => (met.has(x) ? 5 : 1), rand)] : []
 }
 
@@ -190,10 +198,10 @@ export function markOptions(z: string, rand: Rand): string[] {
   return shuffle([z, ...wrong], rand)
 }
 
-export type ZKind = 'read' | 'find' | 'syllable' | 'build' | 'tone' | 'mark'
+export type ZKind = 'read' | 'find' | 'hear' | 'syllable' | 'build' | 'tone' | 'mark'
 /** `item` is the key under which the answer is logged; `z` what the question is about. */
 export interface ZQuestion { kind: ZKind; item: string; z: string; options: string[] }
-export type ZMode = 'mixed' | 'symbols' | 'syllables' | 'build' | 'tones'
+export type ZMode = 'mixed' | 'symbols' | 'hear' | 'syllables' | 'build' | 'tones'
 
 /** Syllables whose symbols, and tone mark, she has all met. */
 export function readable(sylls: Iterable<string>, met: ReadonlySet<string>): string[] {
@@ -204,6 +212,7 @@ export const metItems = (tally: Tallies) => new Set([...tally].filter(([k, t]) =
 const TONE_BASES = ['ㄇㄚ', 'ㄅㄨ', 'ㄊㄨ', 'ㄓ', 'ㄒㄧ', 'ㄍㄜ', 'ㄅㄧㄢ', 'ㄒㄩㄝ']
 function question(kind: ZKind, item: string, met: ReadonlySet<string>, sylls: readonly string[], rand: Rand): ZQuestion {
   if (kind === 'read' || kind === 'find') return { kind, item, z: item, options: shuffle([item, ...symbolDistractors(item, met, rand)], rand) }
+  if (kind === 'hear') return { kind, item, z: item, options: shuffle([item, ...symbolDistractors(item, met, rand, 3, soundsLike(item))], rand) }
   if (kind === 'syllable' || kind === 'build') { const z = item.slice(4); return { kind, item, z, options: kind === 'build' ? [] : shuffle([z, ...syllableDistractors(z, rand)], rand) } }
   const t = MARK_TONE[item.slice(5)]!
   const own = readable(sylls, met).filter((z) => splitZhuyin(z)[1] === t)
@@ -220,26 +229,27 @@ export function learnQuestions(group: ZhuyinGroup, tally: Tallies, sylls: readon
   return [...shuffle(group.items, rand).map((i) => q(kinds[0], i)), ...shuffle([...group.items.map((i) => q(kinds[1], i)), ...old.map((i) => q(rand() < 0.5 ? 'read' : 'find', i))], rand)]
 }
 
-/** Which practice makes sense with what she has met so far. */
-export function zhuyinReady(tally: Tallies, sylls: readonly string[]): Record<ZMode, boolean> {
+const silent = () => false
+/** Which practice makes sense with what she has met so far. `hasSound`: is there a recording of this symbol? */
+export function zhuyinReady(tally: Tallies, sylls: readonly string[], hasSound: (z: string) => boolean = silent): Record<ZMode, boolean> {
   const met = metItems(tally), symbols = [...met].filter((i) => !i.startsWith('tone:')).length, read = readable(sylls, met).length
-  return { mixed: symbols >= 4, symbols: symbols >= 4, syllables: read >= 4, build: read >= 4, tones: met.size > symbols }
+  return { mixed: symbols >= 4, symbols: symbols >= 4, hear: [...met].filter(hasSound).length >= 4, syllables: read >= 4, build: read >= 4, tones: met.size > symbols }
 }
 
 /** A practice round over everything she has met, weighted by accuracy; no item twice unless there are too few. */
-export function zhuyinQuestions(mode: ZMode, tally: Tallies, sylls: readonly string[], size: number, rand: Rand): ZQuestion[] {
+export function zhuyinQuestions(mode: ZMode, tally: Tallies, sylls: readonly string[], size: number, rand: Rand, hasSound: (z: string) => boolean = silent): ZQuestion[] {
   const met = metItems(tally), ready = zhuyinReady(tally, sylls)
-  const symbols = [...met].filter((i) => !i.startsWith('tone:')), tones = [...met].filter((i) => i.startsWith('tone:'))
+  const symbols = [...met].filter((i) => !i.startsWith('tone:') && (mode !== 'hear' || hasSound(i))), tones = [...met].filter((i) => i.startsWith('tone:'))
   const syl = readable(sylls, met).map((z) => 'syl:' + z)
   // A syllable is as hard as its weakest symbol.
   const sylNeed = (i: string) => need(tally.get(i)) * Math.max(...[...splitZhuyin(i.slice(4))[0]].map((s) => need(tally.get(s))))
   const want = { symbols: 0, syl: 0, tones: 0 }
-  size = Math.min(size, 2 * (mode === 'mixed' ? met.size + syl.length : mode === 'symbols' ? symbols.length : mode === 'tones' ? tones.length : syl.length))
+  size = Math.min(size, 2 * (mode === 'mixed' ? met.size + syl.length : mode === 'symbols' || mode === 'hear' ? symbols.length : mode === 'tones' ? tones.length : syl.length))
   if (mode === 'mixed') {
     want.tones = ready.tones ? Math.round(size / 6) : 0
     want.syl = ready.syllables ? Math.min(syl.length, Math.round((size - want.tones) * 0.55)) : 0
     want.symbols = size - want.tones - want.syl
-  } else want[mode === 'symbols' ? 'symbols' : mode === 'tones' ? 'tones' : 'syl'] = size
+  } else want[mode === 'symbols' || mode === 'hear' ? 'symbols' : mode === 'tones' ? 'tones' : 'syl'] = size
   const draw = (items: string[], k: number, w: (i: string) => number): string[] => {
     const out: string[] = []
     while (out.length < k && items.length) out.push(...sample(items, k - out.length, w, rand))
@@ -252,7 +262,7 @@ export function zhuyinQuestions(mode: ZMode, tally: Tallies, sylls: readonly str
   const make = (items: string[], kind: (i: string, n: number) => ZKind) => items.map((i, n) => question(kind(i, n), i, met, sylls, rand))
   const sylKind = mode === 'syllables' ? () => 'syllable' as const : mode === 'build' ? () => 'build' as const : kindOf('build', 'syllable')
   const all = shuffle([
-    ...make(draw(symbols, want.symbols, w), kindOf('find', 'read')),
+    ...make(draw(symbols, want.symbols, w), mode === 'hear' ? () => 'hear' : kindOf('find', 'read')),
     ...make(draw(syl, want.syl, sylNeed), sylKind),
     ...make(draw(tones, want.tones, w), kindOf('mark', 'tone')),
   ], rand)

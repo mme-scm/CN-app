@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { splitTone, toZhuyin } from '../../src/core/phonetics'
+import { ZHUYIN_FINALS, ZHUYIN_SYMBOLS } from '../../src/data/zhuyin'
 import type { AudioIndex, Lesson, Manifest, ManifestFile, Sentence, StrokePack, Tok, Word } from '../../src/core/types'
 
 const W: [number, number, string, string, string, string, boolean][] = [
@@ -85,6 +86,8 @@ export function makeLibrary({ audio = true } = {}): Map<string, Buffer> {
       vol: 1, lesson: n, title: n === 1 ? { zh: '河邊的動物', en: 'Animals by the River', toks: toks('河邊的動物', 'hé biān de dòng wù') } : { zh: '海邊', en: 'The Seaside', toks: toks('海邊', 'hǎi biān') }, complete: n === 1, words, sentences, texts,
       grammar: n === 1 ? [{ id: '1.01.1.g1', part: 1, num: 'I', title: 'Location with 在', expl: 'A place word follows the verb.', sections: [{ num: null, title: null, expl: null, tables: [[['S', '在', 'Place'], ['犀牛', '在', '河邊。'], ['en:', 'The rhinoceros is by the river.']]], examples: [{ n: 1, sents: ['1.01.2.石頭.x1'] }] }] }] : [],
     }
+    // Lesson 1 also carries one clip per Zhuyin symbol (zy.) and per compound final (fin.).
+    if (n === 1) for (const z of [...ZHUYIN_SYMBOLS.map((x) => x.z), ...ZHUYIN_FINALS.map((x) => x.z).filter((x) => x.length > 1)]) clips.push([`${z.length > 1 ? 'fin' : 'zy'}.${z}`, 'ā'])
     const pack: StrokePack = {}
     for (const w of words) for (const c of w.zh) pack[c] = strokes(c)
     let o = 0; const parts: Buffer[] = [], index: AudioIndex = { lesson: n, mime: 'audio/wav', clips: {} }

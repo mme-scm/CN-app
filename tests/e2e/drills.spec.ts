@@ -9,14 +9,15 @@ const readLog = (page: Page) => page.evaluate(() => new Promise<Record<string, u
   open.onerror = () => fail(open.error)
   open.onsuccess = () => { const all = open.result.transaction('log').objectStore('log').getAll(); all.onsuccess = () => { open.result.close(); done(all.result) } }
 }))
+const setting = (key: string, value: unknown) => ({ k: 'set', key, value })
 /** Zhuyin practice of yesterday, written straight into the log; seen after a reload. */
-async function addAnswers(page: Page, answers: { item: string; ok: boolean }[]) {
+async function addAnswers(page: Page, answers: { item: string; ok: boolean }[], more: object[] = []) {
   const t = Date.now() - 86_400_000
   await page.evaluate((events) => new Promise<void>((done, fail) => {
     const open = indexedDB.open('cn-app')
     open.onerror = () => fail(open.error)
     open.onsuccess = () => { const tx = open.result.transaction('log', 'readwrite'); for (const e of events) tx.objectStore('log').put(e); tx.oncomplete = () => { open.result.close(); done() }; tx.onerror = () => fail(tx.error) }
-  }), [{ k: 'time', act: 'zhuyin', ms: 60_000 }, ...answers.map((a) => ({ k: 'zhuyin', ...a }))].map((e, i) => ({ ...e, id: `0${String(i).padStart(16, '0')}`, t: t + i, tz: 0 })))
+  }), [{ k: 'time', act: 'zhuyin', ms: 60_000 }, ...more, ...answers.map((a) => ({ k: 'zhuyin', ...a }))].map((e, i) => ({ ...e, id: `0${String(i).padStart(16, '0')}`, t: t + i, tz: 0 })))
   await page.reload()
 }
 
@@ -68,4 +69,118 @@ test('progress names Zhuyin items as she knows them', async ({ page }) => {
   await expect(rows).toHaveText([/^ㄔ chī\s*1\/6$/, /^ㄔ\s*2\/6$/, /^Tone 3\s*3\/6$/, /^Neutral tone\s*4\/6$/i])
   await expect(page.getByRole('progressbar', { name: 'ㄔ chī' })).toBeVisible()
   await expect(page.locator('main')).not.toContainText(/syl:|tone:/)
+})
+
+test.describe('Zhuyin with recordings', () => {
+  /** A tap right after something new has appeared is ignored (src/ui/settle.ts). */
+  const settled = (page: Page) => page.waitForTimeout(350)
+  const pressed = (page: Page, name: string) => page.getByRole('button', { name, exact: true, pressed: true })
+  const answers = async (page: Page) => (await readLog(page)).filter((e) => e.k === 'zhuyin' && (e.t as number) > Date.now() - 3_600_000)
+  /** Slower sound: a real clip lasts about a second, longer than the pause before the next question. Notes every clip that is cut off. */
+  const slow = (page: Page) => page.addInitScript(() => {
+    const { play, pause } = HTMLMediaElement.prototype, w = window as unknown as { cuts: number }
+    w.cuts = 0
+    HTMLMediaElement.prototype.play = function () { this.defaultPlaybackRate = this.playbackRate = 0.4; return play.call(this) }
+    HTMLMediaElement.prototype.pause = function () { if (!this.paused && !this.ended && this.currentTime > 0) w.cuts++; pause.call(this) }
+  })
+
+  test('new symbols play one after the other, and each has a button', async ({ page }) => {
+    await openApp(page, new FakeGitHub(), { hash: '#/practice' })
+    await page.goto('/#/zhuyin')
+    await page.getByRole('button', { name: 'New symbols' }).click()
+    for (const z of 'ㄅㄆㄇㄈ') await pressed(page, `Play ${z}`).waitFor({ timeout: 5000 })
+    await expect(page.getByRole('button', { pressed: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Play ㄆ' }).click()
+    await pressed(page, 'Play ㄆ').waitFor()
+    await page.getByRole('button', { name: 'Close' }).click()
+    await settled(page)
+    await page.getByRole('button', { name: 'Table' }).click()
+    await expect(page.getByRole('button', { name: /^Play .$/ })).toHaveCount(37 + 3) // the medials again among the finals
+    await expect(page.getByRole('button', { name: /^Play ..$/ })).toHaveCount(13)
+    await expect(page.getByRole('button', { pressed: true, name: /^Play/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Play ㄩㄝ' }).click()
+    await pressed(page, 'Play ㄩㄝ').waitFor()
+  })
+
+  test('the right symbol is heard after the answer, to its end', async ({ page }) => {
+    await slow(page)
+    await openApp(page, new FakeGitHub(), { hash: '#/practice' })
+    await addAnswers(page, [...'ㄅㄆㄇㄈ'].map((item) => ({ item, ok: true })))
+    await page.goto('/#/zhuyin')
+    await page.getByRole('button', { name: 'Symbols', exact: true }).click()
+    let right = 0, wrong = 0
+    for (let i = 0; i < 12 && !(right && wrong); i++) {
+      await expect(page.getByRole('button', { name: /^Play/ })).toHaveCount(0) // it would give the answer away
+      await settled(page)
+      await page.locator('.choices .btn').first().click()
+      const item = (await answers(page)).at(-1)
+      const button = page.getByRole('button', { name: /^Play .$/, pressed: true })
+      await button.waitFor({ timeout: 3000 })
+      const good = (await page.locator('.choices .btn.good').textContent())!
+      expect(good).toContain((await button.getAttribute('aria-label'))!.slice(5))
+      if (await page.locator('.choices .btn.bad').count()) { wrong++; await page.getByRole('button', { name: 'Next' }).click() } else {
+        right++; expect(item).toMatchObject({ ok: true })
+        const cuts = () => page.evaluate(() => (window as unknown as { cuts: number }).cuts), before = await cuts()
+        await expect(page.locator('.choices .btn.good')).toHaveCount(0, { timeout: 6000 })
+        expect(await cuts()).toBe(before)
+      }
+    }
+    expect([right > 0, wrong > 0]).toEqual([true, true])
+  })
+
+  test('by ear: hear a symbol, choose it; logged like the other rounds', async ({ page }) => {
+    await openApp(page, new FakeGitHub(), { hash: '#/practice' })
+    await addAnswers(page, SYMBOLS.map((item) => ({ item, ok: true })))
+    await page.goto('/#/zhuyin')
+    await page.getByRole('button', { name: 'By ear' }).click()
+    for (let i = 1; i <= 3; i++) {
+      await pressed(page, 'Play').waitFor({ timeout: 3000 }) // the name does not tell which symbol it is
+      await expect(page.locator('.choices .btn')).toHaveCount(4)
+      await expect(page.locator('.stage')).not.toContainText(/[ㄅ-ㄯ]/)
+      await settled(page)
+      const had = (await answers(page)).length
+      await page.keyboard.press('1')
+      const good = page.locator('.choices .btn.good')
+      const z = (await good.getAttribute('aria-label'))!
+      await expect(page.getByRole('button', { name: `Play ${z}` })).toBeVisible()
+      await expect.poll(async () => (await answers(page)).length).toBe(had + 1)
+      expect((await answers(page)).at(-1)).toMatchObject({ item: z, ok: (await page.locator('.choices .btn.bad').count()) === 0 })
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.choices .btn.good')).toHaveCount(0)
+    }
+  })
+
+  test('autoplay off: silent until she taps, except by ear', async ({ page }) => {
+    await openApp(page, new FakeGitHub(), { hash: '#/practice' })
+    await addAnswers(page, SYMBOLS.map((item) => ({ item, ok: true })), [setting('autoplay', false)])
+    await page.goto('/#/zhuyin')
+    await page.locator('button.row').first().click()
+    await expect(page.getByRole('button', { name: /^Play .$/ })).toHaveCount(4)
+    for (let i = 0; i < 8; i++) { await expect(page.getByRole('button', { pressed: true })).toHaveCount(0); await page.waitForTimeout(50) }
+    await page.getByRole('button', { name: 'Close' }).click()
+    await settled(page)
+    await page.getByRole('button', { name: 'By ear' }).click()
+    await pressed(page, 'Play').waitFor({ timeout: 3000 })
+  })
+
+  test('without recordings nothing of this shows', async ({ page }) => {
+    await openApp(page, new FakeGitHub({ audio: false }), { hash: '#/practice' })
+    await addAnswers(page, SYMBOLS.map((item) => ({ item, ok: true })))
+    await page.goto('/#/zhuyin')
+    await expect(page.getByRole('button', { name: 'Mixed' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'By ear' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Table' }).click()
+    await expect(page.getByText('-iong')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Play/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Practice' }).click()
+    await page.locator('button.row').first().click()
+    await expect(page.getByRole('button', { name: 'Start' })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Play/ })).toHaveCount(0)
+    await settled(page)
+    await page.getByRole('button', { name: 'Start' }).click()
+    await settled(page)
+    await page.locator('.choices .btn').first().click()
+    await expect(page.locator('.choices .btn.good')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^Play/ })).toHaveCount(0)
+  })
 })
