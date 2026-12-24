@@ -57,12 +57,23 @@ const readFiles = async () => (await getMeta<Record<string, string>>('restored-f
 let compared = ''
 const nameOf = (r: Repo) => `${r.owner}/${r.repo}`
 /** Forget what is noted as backed up but is not in this repository: it is another one, or files were deleted or set back. */
-async function compare(repo: Repo, cur: Cursor, list: { path: string; sha: string }[]) {
+async function compare(repo: Repo, dev: string, cur: Cursor, list: { path: string; sha: string }[]) {
   const there = new Map(list.map((f) => [f.path, f.sha]))
   for (const [p, c] of Object.entries(cur.files)) if (there.get(p) !== c.sha) delete cur.files[p]
   await setMeta(KEY, cur)
-  // Which event came from which file is not known. Written twice does no harm: merging is by id.
-  if (Object.keys(await readFiles()).some((p) => !there.has(p))) { restoredIds.clear(); await setMeta('restored', []); await setMeta('restored-files', {}) }
+  const others = (p: string) => !p.startsWith(`progress/${dev}/`), day = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+  const read = Object.entries(await readFiles()).filter(([p]) => others(p))
+  if (read.some(([p]) => !there.has(p))) {
+    // A file is gone. Which events came from it is not known; written twice does no harm, because merging is by id.
+    restoredIds.clear(); await setMeta('restored', []); await setMeta('restored-files', {})
+  } else {
+    // A file has changed. As a rule the other device just went on that day, but the file can also have been set back: look what is in it.
+    // Another device can have events of the same day, so its file counts too.
+    const days = new Set(read.filter(([p, sha]) => there.get(p) !== sha).map(([p]) => day(p))), held = new Set<string>()
+    for (const f of list) if (others(f.path) && days.has(day(f.path))) for (const e of fromLines(await readBlob(repo, f.sha))) held.add(e.id)
+    const lost = events.value.filter((e) => restoredIds.has(e.id) && days.has(`${utcDay(e.t)}.jsonl`) && !held.has(e.id))
+    if (lost.length) { for (const e of lost) restoredIds.delete(e.id); await setMeta('restored', [...restoredIds]) }
+  }
   compared = nameOf(repo)
 }
 
@@ -91,7 +102,7 @@ async function run(repo: Repo) {
   let todo = unwritten(cur, dev)
   show(cur, dev, todo.length ? 'busy' : 'idle')
   try {
-    if (compared !== nameOf(repo)) { await compare(repo, cur, await listTree(repo, 'progress')); todo = unwritten(cur, dev); show(cur, dev, todo.length ? 'busy' : 'idle') }
+    if (compared !== nameOf(repo)) { await compare(repo, dev, cur, await listTree(repo, 'progress')); todo = unwritten(cur, dev); show(cur, dev, todo.length ? 'busy' : 'idle') }
     for (const [path, own] of todo) {
       let ev = own
       let sha = intact(cur, path, ev) ? cur.files[path]?.sha ?? null : null // null makes GitHub refuse, so the two are merged below
@@ -130,7 +141,7 @@ async function run(repo: Repo) {
 export function restore(repo: Repo, onProgress?: (done: number, total: number) => void): Promise<number> {
   return alone(async () => {
     const dev = await deviceId(), cur = await notes(), list = await listTree(repo, 'progress')
-    await compare(repo, cur, list)
+    await compare(repo, dev, cur, list)
     const seen = await readFiles()
     const own = group(events.value.filter((e) => !restoredIds.has(e.id)), dev)
     const isOwn = (path: string) => path.startsWith(`progress/${dev}/`)

@@ -38,6 +38,14 @@ test('settings: when one backup file fails, the button works again', async ({ pa
   await button(page, 'settings.restore').click(); await expect(page.getByText(/^Restored: \d+$/)).toBeVisible()
 })
 
+test('setup: a download that stalls ends with a way to go on', async ({ page }) => {
+  const gh = new FakeGitHub(); let stall = true
+  await page.clock.install(); await page.route(API, (r) => (stall && r.request().url().includes('audio/L02.bin') ? new Promise(() => {}) : gh.handle(r)))
+  await page.goto('./'); await connect(page, gh.token); await expect(heading(page, 'setup.download')).toBeVisible(); await page.waitForTimeout(700)
+  await page.clock.runFor(61_000); await expect(heading(page, 'setup.downloadFailed')).toBeVisible(); await expect(page.getByRole('alert')).toContainText(STRINGS['error.offline'])
+  stall = false; await button(page, 'common.retry').click(); await page.clock.runFor(2000); await expect(heading(page, 'today.title')).toBeVisible()
+})
+
 test('a token that can only read is refused in the form, before the download', async ({ page }) => {
   const gh = new FakeGitHub(); await page.route(API, readOnly(gh)); await page.goto('./'); await connect(page, gh.token)
   await expect(page.getByRole('alert')).toContainText(STRINGS['error.denied']); await expect(button(page, 'setup.connect')).toBeEnabled()

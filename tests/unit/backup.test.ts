@@ -286,6 +286,40 @@ describe('a repository that does not hold what was backed up', () => {
     const b = await device(a.idb); await b.backupNow(REPO); expect(await wiped()).toEqual(ids(a.log.events.value))
   })
 
+  it('set back, with history that came from another device: that is written too', async () => {
+    const a = await device(); await study(a, T0, 3); await a.backupNow(REPO); const old = new Map(gh.files)
+    await study(a, T0 + 3_600_000, 2); await a.backupNow(REPO)
+    let b = await device(); await b.restore(REPO); await study(b, T0 + DAY, 1); await b.backupNow(REPO); gh.files = old
+    b = await device(b.idb); await b.backupNow(REPO); expect(b.log.events.value).toHaveLength(6)
+    expect(b.backupState.value).toMatchObject({ status: 'idle', pending: 0 }); expect(await wiped()).toEqual(ids(b.log.events.value))
+    expect(gh.events(), 'nothing is written twice').toHaveLength(6)
+    gh.puts = []; b = await device(b.idb); await b.backupNow(REPO); await b.restore(REPO); await b.backupNow(REPO); expect(gh.puts).toEqual([])
+  })
+
+  it('set back, and the other device goes on from there', async () => {
+    const a = await device(); await study(a, T0, 3); await a.backupNow(REPO); const old = new Map(gh.files)
+    await study(a, T0 + 3_600_000, 2); await a.backupNow(REPO)
+    const b = await device(); await b.restore(REPO); gh.files = old
+    const lost = await a.db.db(); for (const e of a.log.events.value.slice(3)) await lost.delete('log', e.id)
+    const a2 = await device(a.idb); await study(a2, T0 + 7_200_000, 4); await a2.backupNow(REPO) // more events than before, but not the same
+    const c = await device(b.idb); await c.backupNow(REPO); expect(await wiped()).toHaveLength(9); expect(gh.events()).toHaveLength(9)
+  })
+
+  it('other devices that simply go on studying cause no rewriting, and few requests', async () => {
+    const x = await device(), a = await device(), dir = (d: Device) => gh.puts.filter((p) => p.path.includes(`/${d.id}/`))
+    for (let d = 0; d < 5; d++) { await study(a, T0 + d * DAY, 3); await study(x, T0 + d * DAY + 7_200_000, 2) }
+    await a.backupNow(REPO); await x.backupNow(REPO)
+    let b = await device(); await b.restore(REPO); await study(b, T0 + 4 * DAY + 10_000_000, 1); await b.backupNow(REPO)
+    await study(a, T0 + 4 * DAY + 11_000_000, 30); await study(a, T0 + 5 * DAY, 3); await a.backupNow(REPO) // the last day goes on, and a new one
+    for (let launch = 0; launch < 3; launch++) {
+      b = await device(b.idb); gh.puts = []; gh.requests = []; await b.backupNow(REPO); expect(dir(b)).toEqual([])
+      expect(gh.requests.filter((r) => r.includes('blobs')).length).toBeLessThanOrEqual(2)
+    }
+    await study(b, T0 + 5 * DAY + 1_000_000, 2); await b.backupNow(REPO); expect(dir(b)).toHaveLength(1)
+    expect(new Set(ids(gh.events())).size, 'no event is in two folders').toBe(gh.events().length)
+    await b.restore(REPO); expect(ids(b.log.events.value)).toEqual(ids(gh.events()))
+  })
+
   it('is looked at once per launch, not with every backup', async () => {
     const a = await device(); await study(a, T0); await a.backupNow(REPO); gh.requests = []
     await a.backupNow(REPO); expect(gh.requests).toEqual([])

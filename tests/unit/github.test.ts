@@ -63,13 +63,53 @@ describe('requests', () => {
     expect(errorText(new Error('x'))).toBe('Error: x'); expect(errorText('x')).toBe('Error: x')
   })
 
-  it('that break off halfway, or never get an answer, count as offline', async () => {
+  it('that break off halfway count as offline', async () => {
     answer(() => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(10)); setTimeout(() => c.error(new TypeError('Load failed')), 5) } })))
     expect((await failure(readFile(REPO, 'content/audio/L01.bin'))).code).toBe('offline')
-    const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => { const c = new AbortController(); setTimeout(() => c.abort(), 5); return c.signal })
-    answer((_, init) => new Promise((_ok, no) => { init.signal!.addEventListener('abort', () => no(new DOMException('', 'TimeoutError'))) }))
-    for (const f of [() => listTree(REPO, 'progress'), () => readBlob(REPO, 'x'), () => fileSha(REPO, 'progress/x'), () => writeProgress(REPO, 'progress/x', '', null, 'm')]) expect((await failure(f())).code).toBe('offline')
-    expect(limit).toHaveBeenCalledTimes(4)
+  })
+
+  describe('on a connection that stalls', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) })
+    afterEach(() => { expect(vi.getTimerCount(), 'no timer is left').toBe(0); vi.useRealTimers() })
+    const SECOND = 1000
+    /** The state of a request after some time. */
+    const watch = (p: Promise<unknown>) => { const w = { is: 'open', p }; p.then(() => { w.is = 'done' }, (e: unknown) => { w.is = (e as GitHubError).code }); return w }
+
+    it('end after a minute without an answer, whatever they ask for', async () => {
+      answer((_, init) => new Promise((_ok, no) => { init.signal!.addEventListener('abort', () => no(new DOMException('', 'AbortError'))) }))
+      for (const f of [() => readFile(REPO, 'x'), () => listTree(REPO, 'progress'), () => readBlob(REPO, 'x'), () => fileSha(REPO, 'progress/x'), () => writeProgress(REPO, 'progress/x', '', null, 'm')]) {
+        const w = watch(f()); await vi.advanceTimersByTimeAsync(55 * SECOND); expect(w.is).toBe('open'); await vi.advanceTimersByTimeAsync(10 * SECOND); expect(w.is).toBe('offline')
+      }
+    })
+
+    it('end a minute after the last piece of a file, and give the connection back', async () => {
+      let cancelled = false
+      answer(() => new Response(new ReadableStream({ start(c) { for (const s of [0, 40, 80]) setTimeout(() => c.enqueue(new Uint8Array(1000)), s * SECOND) }, cancel() { cancelled = true } })))
+      const w = watch(readFile(REPO, 'x')); await vi.advanceTimersByTimeAsync(135 * SECOND); expect(w.is).toBe('open'); await vi.advanceTimersByTimeAsync(10 * SECOND); expect(w.is).toBe('offline'); expect(cancelled).toBe(true)
+    })
+
+    it('go on as long as pieces arrive, however slowly, and give the exact bytes', async () => {
+      const parts = Array.from({ length: 20 }, (_, i) => new Uint8Array(700 + i).fill(i))
+      answer(() => new Response(new ReadableStream({ start(c) { parts.forEach((p, i) => setTimeout(() => c.enqueue(p), i * 50 * SECOND)); setTimeout(() => c.close(), 1000 * SECOND) } })))
+      const p = readFile(REPO, 'x'); await vi.advanceTimersByTimeAsync(1001 * SECOND); expect(Buffer.from(await p)).toEqual(Buffer.concat(parts))
+    })
+
+    it('are read whole where the browser gives no pieces', async () => {
+      const plain = (data: Promise<ArrayBuffer>) => ({ ok: true, status: 200, headers: new Headers(), body: null, arrayBuffer: () => data }) as unknown as Response
+      answer(() => plain(Promise.resolve(new Uint8Array([1, 2, 3]).buffer))); expect(new Uint8Array(await readFile(REPO, 'x'))).toEqual(new Uint8Array([1, 2, 3]))
+      answer(() => plain(new Promise((ok) => setTimeout(() => ok(new ArrayBuffer(5)), 300 * SECOND)))); const w = watch(readFile(REPO, 'x')); await vi.advanceTimersByTimeAsync(301 * SECOND); expect(w.is).toBe('done')
+    })
+  })
+
+  it('that stall are really closed: a server that stops in the middle of a file', async () => {
+    const { createServer } = await import('node:http')
+    let closed = false; const server = createServer((_, res) => { res.writeHead(200, { 'content-length': 100_000 }); res.write(Buffer.alloc(40_000)); res.on('close', () => { closed = true }) })
+    await new Promise<void>((ok) => { server.listen(0, '127.0.0.1', ok) }); const port = (server.address() as { port: number }).port
+    const { fetch: net, setTimeout: wait } = globalThis; let limits = 0
+    vi.stubGlobal('fetch', (_: string, init: RequestInit) => net(`http://127.0.0.1:${port}/`, init))
+    vi.stubGlobal('setTimeout', (f: () => void, ms: number, ...rest: []) => { if (ms === 60_000) limits++; return wait(f, ms === 60_000 ? 100 : ms, ...rest) }) // a minute is long
+    expect((await failure(readFile(REPO, 'x'))).code).toBe('offline'); expect(limits).toBeGreaterThan(1)
+    await vi.waitFor(() => expect(closed).toBe(true)); server.closeAllConnections(); await new Promise((ok) => server.close(ok))
   })
 
   it('are possible with what people paste into the form', () => {
@@ -215,6 +255,22 @@ describe('study material', () => {
     const a = await boot(idb); await a.syncContent(REPO); expect(a.syncState.value.status).toBe('idle'); expect(most).toBe(1)
     const third = await nextVersion(old); serve(third, (p) => p.endsWith('L02.bin')); await a.syncContent(REPO); const between = (await keys()).length; expect(between).toBeGreaterThan(9)
     serve(next); await a.syncContent(REPO); expect(await keys()).toHaveLength(9) // version 3 was withdrawn
+  })
+
+  it('whose download stalls ends as offline; what has arrived is kept, and only the rest is fetched again', async () => {
+    const idb = new IDBFactory(), files = makeLibrary(), all = files.size; let stall = true
+    answer((u) => {
+      const p = decodeURIComponent(new URL(u).pathname).replace('/repos/me/materials/contents/', ''), f = new Uint8Array(files.get(p)!)
+      return stall && p === 'content/audio/L01.bin' ? new Response(new ReadableStream({ start(c) { c.enqueue(f.slice(0, 5000)) } })) : new Response(f)
+    })
+    const a = await boot(idb); vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const run = a.syncContent(REPO); for (let i = 0; i < 200 && (await keys()).length < all - 2; i++) await vi.advanceTimersByTimeAsync(1)
+      expect(a.syncState.value.status).toBe('busy'); await vi.advanceTimersByTimeAsync(61_000); await run
+    } finally { vi.useRealTimers() }
+    expect(a.syncState.value).toMatchObject({ status: 'error', error: 'Offline' }); expect(await keys()).toHaveLength(all - 2) // all but the manifest and this one
+    stall = false; calls = []; const b = await boot(idb); await b.syncContent(REPO)
+    expect(calls.map((c) => c.url.split('/').pop())).toEqual(['manifest.json', 'L01.bin']); expect(b.library.value!.lessons).toHaveLength(2)
   })
 
   it('that cannot be read never replaces what works, even if it is what was published', async () => {
