@@ -6,11 +6,12 @@ import type { Activity } from '../core/types'
 import { t } from '../strings'
 import '../styles/drills.css'
 import { Actions, FullScreen, Text } from './kit'
+import { settle } from './settle'
 
 /* What the drills (tones, Zhuyin, dictation, look-alikes) have in common. */
 
 /** Back to where the drill was opened from. */
-export const leave = () => { if (history.length > 1) history.back(); else go('practice') }
+export const leave = () => { settle(); if (history.length > 1) history.back(); else go('practice') }
 const AUTO_NEXT_MS = 900
 
 /** One question: what is asked, how it is answered, and the action row, each in a fixed place. */

@@ -15,10 +15,10 @@ export interface SessionMemo {
   /** cards answered or presented since each card was last shown */
   sinceNew: number
   shown: CardId[]
-  /** set when she chooses to go on past the daily time limit */
-  overtimeMs: number
+  /** set when she chooses to go on past the daily time limit; counts for that study day only */
+  overtime: { day: number; ms: number } | null
 }
-export const newSession = (): SessionMemo => ({ introduced: new Map(), sinceNew: 0, shown: [], overtimeMs: 0 })
+export const newSession = (): SessionMemo => ({ introduced: new Map(), sinceNew: 0, shown: [], overtime: null })
 
 export type Pick =
   | { kind: 'ask'; card: CardId; word: Word; skill: Skill; fresh: boolean }
@@ -68,7 +68,7 @@ export const twins = (w: Word, s: State, deck: Deck) => writtenAlike(w, deck).fi
 function writes(w: Word, s: State, deck: Deck): boolean {
   if (w.write !== true) return false
   const all = writtenAlike(w, deck).filter((x) => x.write === true && open(x, s))
-  return all.length < 2 || (all.find((x) => s.cards.has(`W:${x.id}`)) ?? all[0]!).id === w.id
+  return !all.length || (all.find((x) => s.cards.has(`W:${x.id}`)) ?? all[0]!).id === w.id
 }
 
 export function skillsOf(w: Word, s: State, deck: Deck): Skill[] {
@@ -142,7 +142,8 @@ export function makePlan(s: State, deck: Deck, now: number, tz: number, extraMs 
       follow.push({ word: w, skill, newWord: false })
     }
     const order = (a: { word: Word }, b: { word: Word }) => a.word.vol - b.word.vol || a.word.lesson - b.word.lesson || a.word.part - b.word.part || a.word.order - b.word.order
-    follow.sort(order); brandNew.sort(order)
+    // Fill-in cards come last: every word should first be heard and written.
+    follow.sort((a, b) => +(a.skill === 'C') - +(b.skill === 'C') || order(a, b)); brandNew.sort(order)
     // Alternate, so that new words keep pace with class while older words gain their other skills. Counted over the day,
     // because the plan is made again after every answer and only its first entry is shown.
     while (follow.length || brandNew.length) {
@@ -165,7 +166,7 @@ export function makePlan(s: State, deck: Deck, now: number, tz: number, extraMs 
 export function pick(s: State, deck: Deck, memo: SessionMemo, now: number, tz: number): Pick {
   const words = eligible(s, deck)
   if (words.size === 0) return { kind: 'done', why: 'locked' }
-  const plan = makePlan(s, deck, now, tz, memo.overtimeMs)
+  const plan = makePlan(s, deck, now, tz, memo.overtime?.day === today(s, now, tz) ? memo.overtime.ms : 0)
   const since = (id: CardId) => { const i = memo.shown.lastIndexOf(id); return i < 0 ? Infinity : memo.shown.length - 1 - i }
   const ask = (id: CardId, fresh = false): Pick => ({ kind: 'ask', card: id, word: words.get(id.slice(2))!, skill: id[0] as Skill, fresh })
 

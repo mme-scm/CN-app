@@ -85,6 +85,9 @@ describe('wrong writing is noticed', () => {
     }
     expect(n).toBeGreaterThan(20); expect(seen / n).toBeGreaterThan(0.97)
   })
+  it('a touch of the hand away from where the character begins', () => {
+    for (const at of [[820, 60], [150, 80], [512, 20], [900, 700]] as Pt[]) for (const m of CHARS) { const s = m[0]![0]!; if (Math.hypot(at[0] - s[0], at[1] - s[1]) > 330) expect(matchStroke([at, [at[0] + 4, at[1] - 3]], { medians: m }, 0).ok).toBe(false) }
+  })
   it('a dot for a long stroke, and a scribble', () => {
     for (const m of CHARS) m.forEach((s, i) => { if (pathLength(s) > 300) expect(matchStroke([s[0]!], { medians: m }, i, m.slice(0, i)).ok).toBe(false) })
     const r = rng(1); let ok = 0

@@ -45,7 +45,11 @@ export function Session() {
   }
 
   /** Ten minutes from now, also when more than the daily limit was used before. */
-  const more = () => { const spent = state.value.days.get(today(state.value, Date.now(), tzOffset()))?.ms.cards ?? 0; memo.overtimeMs = Math.max(memo.overtimeMs, spent - settings.value.cardMinutes * 60_000) + MORE * 60_000; next() }
+  const more = () => {
+    const d = today(state.value, Date.now(), tzOffset()), over = (state.value.days.get(d)?.ms.cards ?? 0) - settings.value.cardMinutes * 60_000
+    memo.overtime = { day: d, ms: Math.max(memo.overtime?.day === d ? memo.overtime.ms : 0, over) + MORE * 60_000 }
+    next()
+  }
 
   const title = p.kind === 'done' ? null : <span class="muted">{t(`skill.${p.skill}`)}{p.kind === 'intro' && p.newWord ? ` · ${t('session.new')}` : ''}</span>
   return (

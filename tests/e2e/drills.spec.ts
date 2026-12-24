@@ -184,3 +184,13 @@ test.describe('Zhuyin with recordings', () => {
     await expect(page.getByRole('button', { name: /^Play/ })).toHaveCount(0)
   })
 })
+
+test('a double tap on Close after the results stays on Practice', async ({ page }) => {
+  await openApp(page, new FakeGitHub(), { hash: '#/practice' })
+  await page.goto('/#/tones'); await page.getByRole('button', { name: 'Start' }).click()
+  for (let i = 0; i < 60 && !(await page.getByRole('button', { name: 'Close' }).nth(1).isVisible()); i++) { await page.keyboard.press('1'); await page.waitForTimeout(60); const next = page.getByRole('button', { name: 'Next', exact: true }); if (await next.isVisible() && await next.isEnabled()) await next.click() }
+  await page.getByRole('button', { name: 'Close' }).nth(1).scrollIntoViewIfNeeded(); await page.waitForTimeout(330)
+  const box = (await page.getByRole('button', { name: 'Close' }).nth(1).boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2
+  await page.mouse.click(x, y); await page.waitForTimeout(130); await page.mouse.click(x, y); await page.waitForTimeout(400)
+  await expect(page).toHaveURL(/#\/practice$/)
+})

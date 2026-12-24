@@ -281,6 +281,10 @@ describe('words the book lists more than once', () => {
     const begun = replay([...both, ev(T0 + 2, { k: 'review', card: `W:${again.id}`, g: 3, ms: 5000 })])
     expect(skillsOf(again, begun, d)).toContain('W'); expect(skillsOf(first, begun, d)).not.toContain('W')
   })
+  it('are not shown with a Write card in a locked lesson when another entry has it', () => {
+    const s = replay([both[0]!])
+    expect(skillsOf(first, s, d)).toContain('W'); expect(skillsOf(again, s, d)).not.toContain('W')
+  })
   it('are told apart only when the other one can be asked too', () => {
     expect(twins(first, replay(both), d).map((w) => w.id)).toEqual([again.id]); expect(twins(first, replay([both[0]!]), d)).toEqual([]); expect(twins(other, replay(both), d)).toEqual([])
   })
@@ -303,6 +307,15 @@ describe('new words and the other skills of older ones', () => {
     }
     expect(shown.length).toBe(16)
     for (let i = 2; i <= 16; i += 2) expect(Math.abs(shown.slice(0, i).filter((x) => x === 'new').length - i / 2)).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('Fill-in cards', () => {
+  it('of an old lesson wait until the words of the current one can be heard and written', () => {
+    const old = word(1, 1), now = word(5, 1, { write: true }), d = deckOf([old, now], { hasCloze: () => true }), log = [ev(T0 - 90 * DAY, { k: 'unlock', vol: 1, lesson: 1, on: true }), ev(T0 - 90 * DAY, { k: 'unlock', vol: 1, lesson: 5, on: true })]
+    for (const ago of [60, 50, 30]) for (const k of ['R', 'L'] as const) log.push(ev(T0 - ago * DAY, { k: 'review', card: `${k}:${old.id}`, g: 3, ms: 5000 }))
+    log.push(ev(T0 - DAY, { k: 'review', card: `R:${now.id}`, g: 3, ms: 5000 }))
+    expect(makePlan(replay(log), d, T0, 480).fresh.map((f) => f.skill)).toEqual(['L', 'C'])
   })
 })
 
@@ -339,9 +352,11 @@ describe('limits', () => {
     expect(ask([...e, spent(36 * MIN)], d, T0 + H), 'more minutes would not help').toEqual({ kind: 'done', why: 'empty' })
   })
   it('goes on when she chooses to, and only by the time she chose', () => {
-    const e = [...full(5), spent(5 * MIN)], memo = newSession(); memo.overtimeMs = 10 * MIN
+    const e = [...full(5), spent(5 * MIN)], memo = newSession(); memo.overtime = { day: studyDay(T0, 480, 4), ms: 10 * MIN }
     expect(pick(replay(e), d, memo, T0, 480).kind).toBe('ask')
     expect(pick(replay([...e, spent(10 * MIN)]), d, memo, T0, 480)).toEqual({ kind: 'done', why: 'time' })
+    memo.overtime.day-- // chosen yesterday, with the session left open overnight
+    expect(pick(replay(e), d, memo, T0, 480)).toEqual({ kind: 'done', why: 'time' })
   })
   it('time spent on other activities does not use up the flashcard minutes', () => {
     expect(makePlan(replay([...full(5), spent(H, 'shadow')]), d, T0, 480).leftMs).toBe(5 * MIN)

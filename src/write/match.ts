@@ -71,8 +71,9 @@ function judge(f: Fit, refLen: number, tol: number, first: boolean): Verdict {
   if (f.dir < -0.2) return { ok: false, why: 'direction' }
   if (f.tap ? refLen > LIMITS.tapMaxRef : f.ratio < LIMITS.minRatio / tol || f.ratio > LIMITS.maxRatio * tol) return { ok: false, why: 'length' }
   if (f.shape > LIMITS.shape * tol || f.dir < LIMITS.dir / tol) return { ok: false, why: 'shape' }
-  // Long strokes may sit further from the ideal than dots. Nothing yet says where the first stroke belongs.
-  if (!first && f.off > LIMITS.off * tol * Math.min(1, 0.62 + refLen / 1300)) return { ok: false, why: 'position' }
+  // Long strokes may sit further from the ideal than dots. Nothing yet says where the first stroke belongs,
+  // but a mere touch far from it is the hand, not a dot.
+  if ((!first || f.tap) && f.off > LIMITS.off * tol * Math.min(1, 0.62 + refLen / 1300)) return { ok: false, why: 'position' }
   return { ok: true }
 }
 

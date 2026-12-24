@@ -55,7 +55,10 @@ describe('sentence with a blank', () => {
     const s = [sent('a', '那隻犀牛在河邊。'), sent('b', '牛在河邊吃草呢。'), sent('c', '牛在吃草。'), sent('d', '牛！')]
     m.library.value = { manifest: {} as never, lessons: [{ vol: 1, lesson: 1, title: { zh: '', en: '', toks: [] }, complete: true, words: [w, longer], sentences: s, texts: [], grammar: [] }], words: new Map([[w.id, w], [longer.id, longer]]), sentences: new Map(s.map((x) => [x.id, x])), strokes: new Map(), clips: new Map(), lookalikes: [] }
     expect(m.clozeFor(w)).toEqual({ sentence: 'c', form: '牛' }); expect(m.clozeFor(longer)).toEqual({ sentence: 'a', form: '犀牛' })
-    expect(m.clozeFor({ ...w, lesson: 2 })).toBeNull()
+    expect(m.clozeFor({ ...w, lesson: 2 })).toBeNull(); expect(m.clozeFor({ ...w, cloze: false })).toBeNull()
+    // Listed twice: two meanings, so only the examples printed under each entry are safe.
+    const twice = { ...w, id: 'w2' }; m.library.value = { ...m.library.value!, words: new Map([[w.id, w], [twice.id, twice], [longer.id, longer]]) }
+    expect(m.clozeFor(twice)).toBeNull(); expect(m.clozeFor({ ...twice, ex: ['c'] })).toEqual({ sentence: 'c', form: '牛' })
   })
   it('accepts any written form of the word', async () => {
     const f = await setup(sent('a', '這塊石頭很重。'))

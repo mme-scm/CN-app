@@ -21,6 +21,8 @@ export interface Word {
   py: string
   pos: string | null
   en: string
+  /** false: only its own examples make a Fill-in card, because other sentences of the lesson use it in another sense */
+  cloze?: false
   /** ids of example sentences printed under this word */
   ex: string[]
   /** false when the item comes from a page missing from the scan and is not checked against the book */

@@ -45,8 +45,8 @@ export const deck = computed<Deck>(() => {
 
 /** Sentences of each lesson, and the words that contain another word, for the search below. Rebuilt with the library. */
 const index = computed(() => {
-  const lib = library.value, zh = [...new Set(lib ? [...lib.words.values()].flatMap((w) => w.forms.map((f) => f.zh)) : [])]
-  return { lessons: new Map((lib?.lessons ?? []).map((l) => [`${l.vol}.${l.lesson}`, [...l.sentences].sort((a, b) => a.zh.length - b.zh.length)])), longer: (f: string) => zh.filter((x) => x.length > f.length && x.includes(f)) }
+  const lib = library.value, zhs = lib ? [...lib.words.values()].map((w) => w.zh) : [], zh = [...new Set(lib ? [...lib.words.values()].flatMap((w) => w.forms.map((f) => f.zh)) : [])]
+  return { lessons: new Map((lib?.lessons ?? []).map((l) => [`${l.vol}.${l.lesson}`, [...l.sentences].sort((a, b) => a.zh.length - b.zh.length)])), once: new Set(zhs.filter((x) => zhs.indexOf(x) === zhs.lastIndexOf(x))), longer: (f: string) => zh.filter((x) => x.length > f.length && x.includes(f)) }
 })
 const LONGEST = 30
 const cache = new WeakMap<Word, { lib: unknown; found: Cloze | null }>()
@@ -62,7 +62,9 @@ export function clozeFor(w: Word | undefined): Cloze | null {
   const known = cache.get(w)
   if (known?.lib === lib) return known.found
   const forms = w.forms.map((f) => ({ zh: f.zh, longer: index.value.longer(f.zh) }))
-  const own = w.ex.map((id) => lib.sentences.get(id)).filter((s) => !!s), rest = (index.value.lessons.get(`${w.vol}.${w.lesson}`) ?? []).filter((s) => s.zh.length <= LONGEST)
+  // Words listed twice have two meanings, and nothing says which one another sentence uses.
+  const plain = w.cloze !== false && index.value.once.has(w.zh)
+  const own = w.ex.map((id) => lib.sentences.get(id)).filter((s) => !!s), rest = (!plain ? [] : index.value.lessons.get(`${w.vol}.${w.lesson}`) ?? []).filter((s) => s.zh.length <= LONGEST)
   let found: Cloze | null = null
   search: for (const s of [...own, ...rest]) for (const f of forms) if (fits(s, f.zh, f.longer)) { found = { sentence: s.id, form: f.zh }; break search }
   cache.set(w, { lib, found })
