@@ -77,7 +77,7 @@ test('a wiped iPad gets the whole history back from the repository', async ({ pa
 })
 
 for (const [where, home] of [['at the root', `http://localhost:${PORT}/`], ['in a folder, as on GitHub Pages', `http://localhost:${PORT + 1}/CN-app/`]] as const) {
-  test(`starts and works without a network after the first visit, ${where}`, async ({ page, context }) => {
+  test(`starts and works without a network after the first visit, ${where}`, { tag: '@offline' }, async ({ page, context }) => {
     const w = watch(context), gh = new FakeGitHub()
     await page.route('https://api.github.com/**', gh.handle); await page.goto(home); await form(page, gh.token)
     await heading(page, STRINGS['today.title']).waitFor()

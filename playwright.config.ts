@@ -13,9 +13,11 @@ export default defineConfig({
   workers: ci ? 2 : 3,
   reporter: 'list',
   use: { baseURL: `http://localhost:${port}`, viewport: { width: 1180, height: 820 }, hasTouch: true, trace: 'off' },
+  // While a service worker is active, WebKit sends the requests of a page past the test's fake GitHub, to the real one.
+  // So it runs there without one, and the tests that are about the service worker (@offline) run in Chromium and on the iPad.
   projects: [
     { name: 'chromium', use: { browserName: 'chromium', launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } } },
-    ...(ci ? [{ name: 'webkit', use: { browserName: 'webkit' as const } }] : []),
+    ...(ci ? [{ name: 'webkit', use: { browserName: 'webkit' as const, serviceWorkers: 'block' as const }, grepInvert: /@offline/ }] : []),
   ],
   webServer: [
     { command: `npx vite preview --port ${port} --strictPort`, url: `http://localhost:${port}`, reuseExistingServer: !ci },

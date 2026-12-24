@@ -41,8 +41,14 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run e2e -- --project=chromium
       # The engine of iPad Safari. Reported, but it does not stop a release: it differs from Safari on an iPad.
-      - run: npm run e2e -- --project=webkit
+      - id: webkit
+        run: npm run e2e -- --project=webkit
         continue-on-error: true
+      - name: What WebKit showed
+        if: steps.webkit.outcome == 'failure'
+        run: |
+          echo '::warning::Tests failed in WebKit'
+          for f in test-results/*webkit/error-context.md; do echo "== $f"; sed -n '/^```yaml/,/^```$/p' "$f" | head -40; done
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

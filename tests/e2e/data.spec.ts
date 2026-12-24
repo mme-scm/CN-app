@@ -66,7 +66,7 @@ test('an expired token is replaced in settings; the old one stays until the new 
   await page.reload(); await expect(button(page, 'settings.newToken')).toBeVisible(); await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
-test('without a connection the app stays usable, says so, and can be connected again', async ({ page, context }) => {
+test('without a connection the app stays usable, says so, and can be connected again', { tag: '@offline' }, async ({ page, context }) => {
   const gh = new FakeGitHub(); await openApp(page, gh); await page.goto('./#/settings')
   await button(page, 'settings.disconnect').click(); await button(page, 'settings.disconnect').click()
   await expect(button(page, 'settings.backupNow')).toBeDisabled(); await expect(button(page, 'settings.restore')).toBeDisabled()
