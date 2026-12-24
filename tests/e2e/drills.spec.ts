@@ -108,24 +108,18 @@ test.describe('Zhuyin with recordings', () => {
     await addAnswers(page, [...'ㄅㄆㄇㄈ'].map((item) => ({ item, ok: true })))
     await page.goto('/#/zhuyin')
     await page.getByRole('button', { name: 'Symbols', exact: true }).click()
-    let right = 0, wrong = 0
-    for (let i = 0; i < 12 && !(right && wrong); i++) {
+    const NAMES: Record<string, string> = { ㄅ: 'b', ㄆ: 'p', ㄇ: 'm', ㄈ: 'f' }, choices = page.locator('.choices .btn'), cuts = () => page.evaluate(() => (window as unknown as { cuts: number }).cuts)
+    for (const ok of [true, false]) {
       await expect(page.getByRole('button', { name: /^Play/ })).toHaveCount(0) // it would give the answer away
       await settled(page)
-      await page.locator('.choices .btn').first().click()
-      const item = (await answers(page)).at(-1)
-      const button = page.getByRole('button', { name: /^Play .$/, pressed: true })
-      await button.waitFor({ timeout: 3000 })
-      const good = (await page.locator('.choices .btn.good').textContent())!
-      expect(good).toContain((await button.getAttribute('aria-label'))!.slice(5))
-      if (await page.locator('.choices .btn.bad').count()) { wrong++; await page.getByRole('button', { name: 'Next' }).click() } else {
-        right++; expect(item).toMatchObject({ ok: true })
-        const cuts = () => page.evaluate(() => (window as unknown as { cuts: number }).cuts), before = await cuts()
-        await expect(page.locator('.choices .btn.good')).toHaveCount(0, { timeout: 6000 })
-        expect(await cuts()).toBe(before)
-      }
+      const asked = (await page.locator('.stage').innerText()).trim(), z = Object.keys(NAMES).find((k) => asked.startsWith(k) || asked.startsWith(NAMES[k]!))!, texts = (await choices.allInnerTexts()).map((x) => x.trim())
+      const at = texts.findIndex((x) => (x === z || x === NAMES[z]) === ok); expect(at, `${asked}: ${texts.join(' ')}`).toBeGreaterThanOrEqual(0)
+      const before = await cuts(); await choices.nth(at).click()
+      await pressed(page, `Play ${z}`).waitFor({ timeout: 3000 })
+      await expect.poll(async () => (await answers(page)).at(-1)).toMatchObject({ item: z, ok })
+      // Right: the next question waits for the end of the sound. Wrong: it waits for her.
+      if (ok) { await expect(page.locator('.choices .btn.good')).toHaveCount(0, { timeout: 6000 }); expect(await cuts()).toBe(before) } else { await page.waitForTimeout(3500); await expect(page.locator('.choices .btn.bad')).toHaveCount(1) }
     }
-    expect([right > 0, wrong > 0]).toEqual([true, true])
   })
 
   test('by ear: hear a symbol, choose it; logged like the other rounds', async ({ page }) => {
