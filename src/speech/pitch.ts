@@ -25,6 +25,10 @@ const JUMP_COST = 0.6
 const SWITCH_COST = 0.12
 /** Frames this far below the loud parts of the clip (as amplitude) no longer count as voice. 0.03 = -30 dB. */
 const QUIET = 0.03
+/** In her own takes voice must also be this many times louder than the room, */
+const ABOVE_ROOM = 3
+/** but nothing louder than this share of the loud parts is ever dropped. 0.15 = -16 dB. */
+const ROOM_CAP = 0.15
 /** Below this (-76 dBFS) a clip is silence, whatever its shape. */
 const SILENCE = 1.6e-4
 
@@ -85,7 +89,7 @@ function highpass(x: Float32Array): Float32Array {
 
 interface Frame { f: number[]; s: number[]; /** strength of "no voice" */ quiet: number; rms: number }
 
-function candidates(x: Float32Array): Frame[] {
+function candidates(x: Float32Array, room: boolean): Frame[] {
   const lo = Math.floor(RATE / F_MAX), hi = Math.ceil(RATE / F_MIN)
   const W = Math.round(WINDOW * RATE), H = Math.round(HOP * RATE)
   const n = Math.floor(x.length / H) + 1
@@ -97,13 +101,16 @@ function candidates(x: Float32Array): Frame[] {
   const energy = (from: number) => power[from + W]! - power[from]!
 
   const rms = Array.from({ length: n }, (_, i) => Math.sqrt(energy(pad + i * H - (W >> 1)) / W))
-  const loud = [...rms].sort((a, b) => a - b)[Math.floor(n * 0.95)] ?? 0
+  const byLoudness = [...rms].sort((a, b) => a - b), loud = byLoudness[Math.floor(n * 0.95)] ?? 0
+  let limit = loud * QUIET
+  // A fridge or fan has a pitch too. Its loudness is that of the quietest frames, provided the clip contains some room.
+  if (room) limit = Math.max(limit, Math.min(ABOVE_ROOM * (byLoudness[Math.floor(n * 0.1)] ?? 0), loud * ROOM_CAP))
   const r = new Float32Array(hi + 2)
   return rms.map((level, i) => {
     const fr: Frame = { f: [], s: [], quiet: 1, rms: level }
-    if (level < SILENCE || level < loud * QUIET * 0.5) return fr
+    if (level < SILENCE || level < limit * 0.5) return fr
     // Fades from "loudness says nothing" to "too quiet to be voice" over 6 dB, so there is no hard edge.
-    fr.quiet = VOICING + 0.5 * Math.min(1, Math.max(0, (loud * QUIET - level) / (loud * QUIET * 0.5)))
+    fr.quiet = VOICING + 0.5 * Math.min(1, Math.max(0, (limit - level) / (limit * 0.5)))
     const c = pad + i * H - (W >> 1)
     for (let t = lo - 1; t <= hi + 1; t++) {
       // Both windows move outwards from the frame centre, so a gliding tone is not read early or late.
@@ -170,8 +177,14 @@ function runs(f0: Float32Array): [number, number][] {
   return out
 }
 
-export function trackPitch(pcm: Float32Array, rate: number): PitchTrack {
-  const frames = candidates(highpass(downsample(pcm, rate)))
+/**
+ * `room`: for recordings that contain the room before and after the speech, that is, her own takes. A steady hum is
+ * then told apart from her voice. Not for model clips: they are cut tightly, their quietest moments are speech.
+ */
+export interface TrackOptions { room?: boolean }
+
+export function trackPitch(pcm: Float32Array, rate: number, { room = false }: TrackOptions = {}): PitchTrack {
+  const frames = candidates(highpass(downsample(pcm, rate)), room)
   let f0 = bestPath(frames, null)
   // Second pass around this speaker's own middle: settles whole syllables that landed an octave off in the first.
   const voiced = [...f0].filter((f) => f > 0)
@@ -241,7 +254,7 @@ export function toContour(t: PitchTrack): Contour | null {
   }
 }
 
-export const contourOf = (pcm: Float32Array, rate: number) => toContour(trackPitch(pcm, rate))
+export const contourOf = (pcm: Float32Array, rate: number, options?: TrackOptions) => toContour(trackPitch(pcm, rate, options))
 
 export type Shape = 'level' | 'rise' | 'fall' | 'dip' | 'peak'
 /** Direction of one stretch of voice, for the text alternative of the drawing. */

@@ -9,6 +9,7 @@ import type { Lesson, TextUnit, Tok } from '../core/types'
 import { Contours } from '../speech/Contours'
 import { clipContour } from '../speech/decode'
 import { contourOf, type Contour } from '../speech/pitch'
+import { recordingLimit } from '../speech/level'
 import { RecordError, startRecording, type RecordFailure, type Recording, type Take } from '../speech/recorder'
 import { t } from '../strings'
 import { Actions, Button, Cluster, FullScreen, Help, Icon, Mixed, Notice, Page, Panel, Row, Rows, Section, Seg, Stack, Text, Zh } from '../ui/kit'
@@ -113,6 +114,19 @@ function Practise({ id }: { id: string }) {
   )
 }
 
+/** The sentence. When it does not fit it scrolls, and its lower edge fades as long as more follows: iPadOS shows no scroll bar. */
+function Saying({ children }: { children: ComponentChildren }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState(false)
+  const look = () => { const b = box.current!; setMore(b.scrollHeight - b.scrollTop - b.clientHeight > 4) }
+  useEffect(() => {
+    const seen = new ResizeObserver(look)
+    seen.observe(box.current!); seen.observe(box.current!.firstElementChild!)
+    return () => seen.disconnect()
+  }, [])
+  return <div ref={box} class={more ? 'saying more' : 'saying'} onScroll={look}>{children}</div>
+}
+
 /** Her own recording lives in this component's state only, and is gone when the next sentence replaces it. */
 const OWN = 'own'
 type Phase = 'idle' | 'opening' | 'recording'
@@ -130,6 +144,7 @@ function One({ item, mode, rate, title, count, onClose, onMode, onRate, onActive
   const [both, setBoth] = useState(false)
   const recording = useRef<Recording | null>(null)
   const audio = hasClip(item.id), now = playing.value
+  const limit = Math.round(recordingLimit(item.toks.filter((k) => typeof k !== 'string').length, model?.seconds ?? null))
 
   useEffect(() => {
     let here = true
@@ -142,10 +157,11 @@ function One({ item, mode, rate, title, count, onClose, onMode, onRate, onActive
   const record = async () => {
     if (recording.current) return recording.current.stop()
     stop(); setBoth(false); setFailed(null); setPhase('opening')
-    const r = (recording.current = startRecording({ onOpen: () => { setTake(null); setOwn(null); setPhase('recording') }, onLevel: setLevel }))
+    const r = (recording.current = startRecording({ maxSeconds: limit, onOpen: () => { setTake(null); setOwn(null); setPhase('recording') }, onLevel: (v) => { setLevel(v); onActive() } }))
     try {
       const x = await r.result
-      if (x) { setTake(x); setOwn(contourOf(x.pcm, x.sampleRate)); onTake() }
+      // A line is stretched over the whole model, which would be wrong for the first part of a sentence.
+      if (x) { setTake(x); setOwn(x.cut ? null : contourOf(x.pcm, x.sampleRate, { room: true })); onTake() }
     } catch (e) { setFailed(e instanceof RecordError ? e.reason : 'busy') }
     recording.current = null
     setPhase('idle'); setLevel(0); onActive()
@@ -182,20 +198,23 @@ function One({ item, mode, rate, title, count, onClose, onMode, onRate, onActive
   const lengths = [['shadow.model', model], ['shadow.own', own]] as const
   return (
     <FullScreen title={title} right={<Text num muted>{count}</Text>} onClose={onClose} foot={foot}>
-      <Stack>
+      <div class="shadowing">
         <Cluster align="spread">
           <Seg<Mode> label={t('common.transcript')} value={mode} onChange={onMode} options={[['hidden', t('common.hidden')], ['zh', t('common.characters')], ['zy', t('common.zhuyin')], ['py', t('common.pinyin')]]} />
           {audio && <Seg label={t('common.speed')} value={rate} onChange={onRate} options={[[0.75, t('common.slow')], [1, t('common.normal')]]} />}
         </Cluster>
         {failed && <Notice bad>{t(`shadow.error.${failed}`)}{failed === 'denied' && <Help k="help.shadow.denied" />}{failed === 'busy' && <Help k="help.shadow.busy" />}</Notice>}
-        {take && !own && <Notice>{t('shadow.noVoice')}<Help k="help.shadow.noVoice" /></Notice>}
+        {take?.cut && <Notice>{t('shadow.cut')}<Help k="help.shadow.cut" vars={{ n: limit }} /></Notice>}
+        {take && !take.cut && !own && <Notice>{t('shadow.noVoice')}<Help k="help.shadow.noVoice" /></Notice>}
         {!audio && <Notice>{t('common.noAudio')}<Help k="help.shadow.noModel" /></Notice>}
         {mode !== 'hidden' && (
-          <Stack gap="tight">
-            {item.spk && <Text small muted><span lang="zh-Hant-TW">{item.spk}</span></Text>}
-            <Zh toks={item.toks} size={item.toks.length > 14 ? 'm' : 'l'} zhuyin={mode !== 'zh'} pinyin={mode === 'py'} />
-            {item.en && <Text muted><Mixed text={item.en} /></Text>}
-          </Stack>
+          <Saying>
+            <Stack gap="tight">
+              {item.spk && <Text small muted><span lang="zh-Hant-TW">{item.spk}</span></Text>}
+              <Zh toks={item.toks} size={item.toks.length > 14 ? 'm' : 'l'} zhuyin={mode === 'zy' || (mode === 'py' && settings.value.showZhuyin)} pinyin={mode === 'py'} />
+              {item.en && <Text muted><Mixed text={item.en} /></Text>}
+            </Stack>
+          </Saying>
         )}
         {(audio || own) && (
           <Panel>
@@ -209,7 +228,7 @@ function One({ item, mode, rate, title, count, onClose, onMode, onRate, onActive
           </Panel>
         )}
         {!audio && !own && privacy}
-      </Stack>
+      </div>
     </FullScreen>
   )
 }

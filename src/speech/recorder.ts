@@ -1,8 +1,6 @@
 import { audioMode } from '../core/audio'
 import { decibels, encodeWav, EndDetector, rms, trimSilence } from './level'
 
-const MAX_SECONDS = 20
-
 export type RecordFailure = 'denied' | 'noDevice' | 'busy' | 'unsupported' | 'interrupted'
 export class RecordError extends Error {
   constructor(readonly reason: RecordFailure) { super(reason) }
@@ -12,6 +10,8 @@ export interface Take {
   sampleRate: number
   /** for playBlob() */
   wav: Blob
+  /** The time limit ended it, so the end of what she said may be missing. */
+  cut: boolean
 }
 export interface Recording {
   /** Finish and keep. */
@@ -40,13 +40,14 @@ function failure(e: unknown): RecordError {
 }
 
 /**
- * Record one utterance. Call from a tap. Stops by itself after a pause that follows speech, and after 20 s.
+ * Record one utterance. Call from a tap. Stops by itself after a pause that follows speech, and at the latest after
+ * `maxSeconds` (recordingLimit()), which the take then reports as `cut`.
  * `onOpen`: the microphone is live. `onLevel`: loudness from 0 to 1, fifty times a second.
  */
-export function startRecording({ onOpen, onLevel }: { onOpen?: () => void; onLevel?: (v: number) => void } = {}): Recording {
-  let finish: (keep: boolean) => void = () => {}
+export function startRecording({ maxSeconds, onOpen, onLevel }: { maxSeconds: number; onOpen?: () => void; onLevel?: (v: number) => void }): Recording {
+  let finish: (how: 'keep' | 'limit' | 'drop') => void = () => {}
   let fail: (e: RecordError) => void = () => {}
-  const ended = new Promise<boolean>((res, rej) => { finish = res; fail = rej })
+  const ended = new Promise<'keep' | 'limit' | 'drop'>((res, rej) => { finish = res; fail = rej })
   ended.catch(() => {}) // may reject before run() looks at it
   let cancelled = false
 
@@ -73,7 +74,8 @@ export function startRecording({ onOpen, onLevel }: { onOpen?: () => void; onLev
         blocks.push(data); samples += data.length
         const level = rms(data)
         onLevel?.(Math.max(0, Math.min(1, (decibels(level) + 60) / 50)))
-        if (end.push(level) || samples >= MAX_SECONDS * rate) finish(true)
+        if (end.push(level)) finish('keep')
+        else if (samples >= maxSeconds * rate) finish('limit')
       }
       for (const track of stream.getTracks()) { track.addEventListener('ended', interrupted); track.addEventListener('mute', interrupted) }
       document.addEventListener('visibilitychange', hidden)
@@ -82,15 +84,15 @@ export function startRecording({ onOpen, onLevel }: { onOpen?: () => void; onLev
       source.connect(node).connect(ctx.destination)
       onOpen?.()
 
-      const keep = await ended
+      const how = await ended
       node.port.postMessage('stop')
       source.disconnect(); node.disconnect()
-      if (!keep) return null
+      if (how === 'drop') return null
       const all = new Float32Array(samples)
       let at = 0
       for (const b of blocks) { all.set(b, at); at += b.length }
       const pcm = trimSilence(all, rate)
-      return { pcm, sampleRate: rate, wav: encodeWav(pcm, rate) }
+      return { pcm, sampleRate: rate, wav: encodeWav(pcm, rate), cut: how === 'limit' }
     } catch (e) {
       throw failure(e)
     } finally {
@@ -100,5 +102,5 @@ export function startRecording({ onOpen, onLevel }: { onOpen?: () => void; onLev
       audioMode('playback')
     }
   }
-  return { result: run(), stop: () => finish(true), cancel: () => { cancelled = true; finish(false) } }
+  return { result: run(), stop: () => finish('keep'), cancel: () => { cancelled = true; finish('drop') } }
 }

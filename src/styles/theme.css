@@ -133,6 +133,12 @@
   --voice-model-width: 14px;
   --voice-model-strength: .65;
   --voice-own-width: 3px;
+  --chart-key: 20px;           /* sample of a line beside its name */
+  --chart-key-gap: 8px;
+  --chart-name-gap: 12px;      /* from the end of the lines to their names */
+  --chart-row: 1.8;            /* height of a line of text in the chart, relative to its size */
+  --more-below: linear-gradient(#000 calc(100% - 28px), transparent); /* lower edge while text continues below it */
+  --saying-min: 96px;          /* the sentence scrolls rather than push the chart away, but never gets lower than this */
 
   /* motion */
   --fast: .15s;
@@ -164,5 +170,5 @@
 }
 
 @media (max-width: 640px) {
-  :root { --voice-model-width: 10px; --page-pad: 16px; --text-xl: 24px; --button-pad: 14px; --seg-pad: 8px; --seg-text: var(--text-s); --zh-xl: 48px; --glyph-l: 104px; --glyph-xl: 148px; --zhuyin-xl: 52px; --zhuyin-key-text: 20px; }
+  :root { --voice-model-width: 10px; --chart-height: clamp(130px, 19dvh, 220px); --page-pad: 16px; --text-xl: 24px; --button-pad: 14px; --seg-pad: 8px; --seg-text: var(--text-s); --zh-xl: 48px; --glyph-l: 104px; --glyph-xl: 148px; --zhuyin-xl: 52px; --zhuyin-key-text: 20px; }
 }

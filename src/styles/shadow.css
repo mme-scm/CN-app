@@ -6,7 +6,15 @@
 .contours .model { stroke: var(--color-voice-model); stroke-width: var(--voice-model-width); opacity: var(--voice-model-strength); }
 .contours .own { stroke: var(--color-voice-own); stroke-width: var(--voice-own-width); stroke-linecap: round; }
 .contours text { font: var(--weight-strong) var(--text-s)/1 var(--font-ui); fill: var(--color-text); dominant-baseline: central; }
+/* The names are measured before anything is placed, so that the chart leaves them the room they need. */
+.contours .probe { visibility: hidden; }
 .contours .end { font-size: var(--text-xs); font-weight: var(--weight-normal); fill: var(--color-text-2); }
+
+/* The sentence gives way to the chart: what does not fit scrolls inside it. */
+.shadowing { display: flex; flex-direction: column; gap: var(--space-4); max-height: 100%; }
+.shadowing > * { flex: none; }
+.shadowing > .saying { flex: 0 1 auto; min-height: var(--saying-min); overflow-y: auto; }
+.saying.more { -webkit-mask-image: var(--more-below); mask-image: var(--more-below); }
 
 .meter { display: block; width: 100%; height: var(--bar); border-radius: var(--radius-s); background: var(--color-sunk); visibility: hidden; }
 .meter.live { visibility: visible; }

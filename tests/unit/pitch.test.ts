@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BLOCK, encodeWav, EndDetector, rms, trimSilence } from '../../src/speech/level'
+import { BLOCK, encodeWav, EndDetector, recordingLimit, rms, trimSilence } from '../../src/speech/level'
 import { contourOf, HOP, shapeOf, toContour, trackPitch } from '../../src/speech/pitch'
 
 /*
@@ -235,6 +235,39 @@ describe('contours', () => {
   })
 })
 
+describe('a room that hums', () => {
+  // Her take: room, three syllables with pauses, room. The hum has the first three harmonics of 120 Hz, as mains motors do.
+  const rate = 48000, tones = [1, 4, 2], dur = 0.3, step = 0.5
+  const f0: Curve = (t) => { const u = t - 0.8, k = Math.floor(u / step), x = (u - k * step) / dur; return u < 0 || k >= 3 || x >= 1 ? 0 : 210 * 2 ** (TONE[tones[k]!]!(x) / 12) }
+  const take = (hum: number | null, hiss = -50) => {
+    const v = voice({ rate, dur: 3.6, f0, vowel: 'e', amp: (t) => (f0(t) ? 1 : 0) }).map((x) => x * 0.3)
+    const loud = rms(v.filter((_, i) => f0(i / rate) > 0)), n = noise(v.length, 'pink')
+    const h = Float32Array.from(v, (_, i) => { const a = (2 * Math.PI * 120 * i) / rate; return Math.sin(a) + 0.5 * Math.sin(2 * a + 1) + 0.3 * Math.sin(3 * a + 2) })
+    const kh = hum === null ? 0 : (loud * 10 ** (hum / 20)) / rms(h), kn = (loud * 10 ** (hiss / 20)) / rms(n)
+    return trimSilence(v.map((x, i) => x + kh * h[i]! + kn * n[i]!), rate)
+  }
+  it('is not drawn as her voice', () => {
+    const clean = contourOf(take(null), rate, { room: true })!
+    expect(clean.parts).toHaveLength(3)
+    for (const hum of [-40, -30, -25, -20]) {
+      const c = contourOf(take(hum), rate, { room: true })!
+      expect(c.parts, `${hum} dB`).toHaveLength(3)
+      expect(Math.abs(c.seconds - clean.seconds), `${hum} dB`).toBeLessThan(0.06)
+      expect(Math.abs(12 * Math.log2(c.median / clean.median)), `${hum} dB`).toBeLessThan(0.3)
+      expect(c.parts.map(shapeOf), `${hum} dB`).toEqual(['level', 'fall', 'rise'])
+    }
+  })
+  it('costs no voice in a take without hum', () => {
+    const voiced = (c: ReturnType<typeof contourOf>) => c!.parts.flat().length
+    for (const hiss of [-55, -45, -35]) { const x = take(null, hiss); expect(voiced(contourOf(x, rate, { room: true }))).toBe(voiced(contourOf(x, rate))) }
+  })
+  it('leaves tightly cut model clips alone: their quietest moments are speech', () => {
+    // A loud syllable, then a soft one 24 dB lower, with nothing around them.
+    const soft: Curve = (t) => (t < 0.4 ? 1 : 0.063), x = voice({ rate, dur: 0.8, f0: () => 200, amp: soft })
+    expect(contourOf(x, rate)!.seconds).toBeGreaterThan(0.74)
+  })
+})
+
 describe('loudness', () => {
   const rate = 16000
   /** Room noise at `room` dBFS, speech bursts at `loud` dBFS during the given seconds. */
@@ -248,23 +281,37 @@ describe('loudness', () => {
     for (let i = 0; i + n <= x.length; i += n) if (d.push(rms(x.subarray(i, i + n)))) return i / rate
     return null
   }
-  it('stops 1.2 s after the speech, in a quiet and in a noisy room, loud or soft', () => {
+  it('stops 2.5 s after the speech, in a quiet and in a noisy room, loud or soft', () => {
     for (const [room, loud] of [[-70, -25], [-60, -42], [-42, -22], [-50, -30]] as const) {
-      const t = stopsAt(scene(6, room, loud, [[0.8, 1.6], [2.2, 3]]))
-      expect(t, `${room}/${loud}`).toBeGreaterThan(4.1)
-      expect(t, `${room}/${loud}`).toBeLessThan(4.4)
+      const t = stopsAt(scene(7, room, loud, [[0.8, 1.6], [2.2, 3]]))
+      expect(t, `${room}/${loud}`).toBeGreaterThan(5.4)
+      expect(t, `${room}/${loud}`).toBeLessThan(5.8)
     }
   })
-  it('stops when she speaks at once', () => { const t = stopsAt(scene(5, -60, -28, [[0, 1.5]])); expect(t).toBeGreaterThan(2.6); expect(t).toBeLessThan(2.9) })
+  it('waits through a pause in the middle of a sentence', () => {
+    for (const pause of [1.4, 2.2]) {
+      const t = stopsAt(scene(9, -60, -28, [[1, 2.5], [2.5 + pause, 4 + pause]]))
+      expect(t, `${pause} s`).toBeGreaterThan(6.4 + pause)
+      expect(t, `${pause} s`).toBeLessThan(6.8 + pause)
+    }
+  })
+  it('stops when she speaks at once', () => { const t = stopsAt(scene(6, -60, -28, [[0, 1.5]])); expect(t).toBeGreaterThan(3.9); expect(t).toBeLessThan(4.3) })
+  it('gives time according to what is said', () => {
+    // 1 s per syllable or three times the model, 5 s to begin and end, never under 20 s.
+    expect(recordingLimit(2, 0.8)).toBe(20)
+    expect(recordingLimit(74, null)).toBe(79)
+    expect(recordingLimit(20, 12)).toBe(41)
+    expect(recordingLimit(0, null)).toBe(20)
+  })
   it('waits while nobody speaks, also after a knock', () => {
     expect(stopsAt(scene(8, -50, -25, []))).toBeNull()
     expect(stopsAt(scene(8, -60, -10, [[1, 1.06]]))).toBeNull()
   })
   it('is not misled by a microphone that starts with zeros or by a loud knock before soft speech', () => {
-    const x = scene(6, -50, -30, [[1, 2.5]]); x.fill(0, 0, 0.4 * rate)
-    expect(stopsAt(x)).toBeCloseTo(3.7, 0)
-    const y = scene(6, -60, -35, [[1.5, 3]]), k = scene(6, -90, -8, [[0.3, 0.36]])
-    expect(stopsAt(y.map((v, i) => v + k[i]!))).toBeGreaterThan(4.1)
+    const x = scene(7, -50, -30, [[1, 2.5]]); x.fill(0, 0, 0.4 * rate)
+    expect(stopsAt(x)).toBeCloseTo(5, 0)
+    const y = scene(7, -60, -35, [[1.5, 3]]), k = scene(7, -90, -8, [[0.3, 0.36]])
+    expect(stopsAt(y.map((v, i) => v + k[i]!))).toBeGreaterThan(5.4)
   })
   it('trims to the speech with a little room', () => {
     const cut = trimSilence(scene(6, -60, -28, [[2, 3]]), rate)
@@ -280,5 +327,19 @@ describe('loudness', () => {
     expect([b.byteLength, b.getUint32(4, true), b.getUint16(22, true), b.getUint32(24, true), b.getUint32(28, true), b.getUint32(40, true)]).toEqual([3244, 3236, 1, 48000, 96000, 3200])
     const s = Array.from({ length: 1600 }, (_, i) => b.getInt16(44 + i * 2, true))
     expect(Math.max(...s) / 32767).toBeCloseTo(0.8, 2)
+  })
+  it('does not let the tap on Stop make her voice quiet', async () => {
+    // Speech with a peak of 0.08, then the knock of a finger on the glass 150 ms after it.
+    const v = scene(1.4, -70, -30, [[0.2, 1]]), peak = v.reduce((m, x) => Math.max(m, Math.abs(x)), 0), speech = v.map((x) => (x / peak) * 0.08)
+    const heard = async (knock: number) => {
+      const x = speech.slice(), at = Math.round(1.15 * rate)
+      for (let i = 0; i < 0.025 * rate; i++) x[at + i]! += knock * Math.exp(-i / (0.005 * rate)) * Math.sin((2 * Math.PI * 150 * i) / rate)
+      const b = new DataView(await encodeWav(x, rate).arrayBuffer()), out = x.map((_, i) => b.getInt16(44 + i * 2, true) / 32767)
+      // A sample above full scale must stay at the limit; wrapped around it would change its sign.
+      x.forEach((q, i) => { if (Math.abs(out[i]!) > 0.01 && Math.sign(out[i]!) !== Math.sign(q)) throw new Error(`sample ${i} changed sign`) })
+      return 20 * Math.log10(rms(out.subarray(0.2 * rate, 1 * rate)))
+    }
+    const plain = await heard(0)
+    for (const knock of [0.2, 0.6, 1]) expect(Math.abs((await heard(knock)) - plain), `knock ${knock}`).toBeLessThan(1)
   })
 })

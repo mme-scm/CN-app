@@ -3,12 +3,20 @@ import { t } from '../strings'
 import { shapeOf, type Contour } from './pitch'
 import '../styles/shadow.css'
 
-/** Drawing units are screen pixels: the drawing follows the size the stylesheet gives it. */
-const M = { top: 24, right: 84, bottom: 24, left: 4 }
-const LABEL_GAP = 24
 const LEAST_SPAN = 5
 
 type Who = 'model' | 'own'
+const NAMED: Who[] = ['model', 'own']
+
+/** Drawing units are screen pixels: the drawing follows the size the stylesheet gives it, the theme and the text size. */
+function measure(svg: SVGSVGElement, w: number, h: number) {
+  const css = getComputedStyle(svg), theme = (name: string) => parseFloat(css.getPropertyValue(name)) || 0
+  const size = (sel: string) => parseFloat(getComputedStyle(svg.querySelector(sel)!).fontSize)
+  const key = theme('--chart-key'), keyGap = theme('--chart-key-gap'), nameGap = theme('--chart-name-gap'), row = theme('--chart-row')
+  const longest = Math.max(...[...svg.querySelectorAll<SVGTextElement>('.probe')].map((x) => x.getComputedTextLength()))
+  /** `edge`: right end of the lines; `pad`: strip above and below them, for the words there. */
+  return { w, h, key, keyGap, nameGap, edge: w - nameGap - key - keyGap - longest, pad: row * size('.end'), rowHeight: row * size('.probe') }
+}
 
 /**
  * Two pitch contours on one time axis. No syllable boundaries are drawn, because none are known; the sentence is
@@ -16,9 +24,9 @@ type Who = 'model' | 'own'
  */
 export function Contours({ model, own }: { model: Contour | null; own: Contour | null }) {
   const svg = useRef<SVGSVGElement>(null)
-  const [[w, h], setSize] = useState([0, 0])
+  const [m, setMeasured] = useState<ReturnType<typeof measure> | null>(null)
   useLayoutEffect(() => {
-    const seen = new ResizeObserver(([e]) => setSize([e!.contentRect.width, e!.contentRect.height]))
+    const seen = new ResizeObserver(([e]) => setMeasured(measure(svg.current!, e!.contentRect.width, e!.contentRect.height)))
     seen.observe(svg.current!)
     return () => seen.disconnect()
   }, [])
@@ -28,31 +36,31 @@ export function Contours({ model, own }: { model: Contour | null; own: Contour |
   const lines = ([['model', model], ['own', own]] as [Who, Contour | null][]).filter((x): x is [Who, Contour] => !!x[1])
   const st = lines.flatMap(([, c]) => c.parts.flat().map((p) => p.st))
   const high = Math.max(LEAST_SPAN, ...st), low = Math.min(-LEAST_SPAN, ...st)
-  const X = (x: number) => M.left + x * (w - M.left - M.right)
-  const Y = (v: number) => M.top + ((high - v) / (high - low)) * (h - M.top - M.bottom)
+  const X = (x: number) => x * m!.edge
+  const Y = (v: number) => m!.pad + ((high - v) / (high - low)) * (m!.h - 2 * m!.pad)
   const path = (c: Contour) => c.parts.map((p) => 'M' + p.map((q) => `${X(q.x).toFixed(1)} ${Y(q.st).toFixed(1)}`).join('L')).join('')
 
   // Each line is named where it ends. If both end at the same height, the names move apart and keep their order.
-  const names = lines.map(([who, c]) => ({ who, y: Y(c.parts.at(-1)!.at(-1)!.st) })).sort((a, b) => a.y - b.y)
+  const names = !m ? [] : lines.map(([who, c]) => ({ who, y: Y(c.parts.at(-1)!.at(-1)!.st) })).sort((a, b) => a.y - b.y)
   if (names.length === 2) {
-    const [a, b] = names as [typeof names[0], typeof names[0]], lack = LABEL_GAP - (b.y - a.y)
+    const [a, b] = names as [typeof names[0], typeof names[0]], lack = m!.rowHeight - (b.y - a.y)
     if (lack > 0) { a.y -= lack / 2; b.y += lack / 2 }
   }
-  const x0 = w - M.right + 12
   const alt = [t('shadow.chart'), ...lines.map(([who, c]) => t('shadow.line', { who: t(`shadow.${who}`), shapes: c.parts.map((p) => t(`shadow.shape.${shapeOf(p)}`)).join(', ') }))].join('. ')
   return (
-    <svg ref={svg} class="contours" viewBox={w ? `0 0 ${w} ${h}` : undefined} role="img" aria-label={alt}>
-      {w > 0 && (
+    <svg ref={svg} class="contours" viewBox={m ? `0 0 ${m.w} ${m.h}` : undefined} role="img" aria-label={alt}>
+      {NAMED.map((who) => <text key={who} class="probe">{t(`shadow.${who}`)}</text>)}
+      <text class="end" y={m ? m.pad / 2 : 0}>{t('shadow.high')}</text>
+      <text class="end" y={m ? m.h - m.pad / 2 : 0}>{t('shadow.low')}</text>
+      {m && (
         <>
-          <path class="axis" d={`M${M.left} ${Y(0)}H${w - M.right}`} />
-          <text class="end" x={M.left} y={M.top / 2}>{t('shadow.high')}</text>
-          <text class="end" x={M.left} y={h - M.bottom / 2}>{t('shadow.low')}</text>
+          <path class="axis" d={`M0 ${Y(0)}H${m.edge}`} />
           {model && <path class="model" d={path(model)} />}
           {own && <path class="own" d={path(own)} />}
           {names.map(({ who, y }) => (
             <g key={who}>
-              <path class={who} d={`M${x0} ${y}h20`} />
-              <text x={x0 + 28} y={y}>{t(`shadow.${who}`)}</text>
+              <path class={who} d={`M${m.edge + m.nameGap} ${y}h${m.key}`} />
+              <text x={m.edge + m.nameGap + m.key + m.keyGap} y={y}>{t(`shadow.${who}`)}</text>
             </g>
           ))}
         </>
