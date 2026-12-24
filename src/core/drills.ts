@@ -1,6 +1,6 @@
 import { comparePinyin, markTone, splitTone, SYLLABLES, zhuyinTone, type Tone } from './phonetics'
 import { ZHUYIN_SYMBOLS, type ZhuyinGroup } from '../data/zhuyin'
-import type { Lesson, LogEvent, LookalikeSet, Tok, Word } from './types'
+import type { Lesson, LogEvent, LookalikeSet, Tok, Word, WordForm } from './types'
 
 /** Pure selection logic of the drills. Every random choice takes `rand`, so that tests can seed it. */
 export type Rand = () => number
@@ -45,13 +45,22 @@ export function drillTally(events: readonly LogEvent[], act: 'dictation' | 'look
 }
 
 export interface Syl { ch: string; py: string; zy: string }
-/** The syllables of a text, one entry per reading. */
+/**
+ * The syllables of a text as they are heard. A suffixed 兒 (Pinyin "r") is part of the syllable before it, and a token
+ * with one Pinyin word but several Zhuyin syllables, such as a number, counts as that many.
+ */
 export function syllables(toks: readonly Tok[]): Syl[] {
-  return toks.flatMap((t) => {
-    if (typeof t === 'string' || !t[1].trim()) return []
-    const py = t[1].trim().split(/\s+/), zy = t[2].trim().split(/\s+/)
-    return py.length === 1 ? [{ ch: t[0], py: py[0]!, zy: t[2].trim() }] : py.map((p, i) => ({ ch: i ? '' : t[0], py: p, zy: zy[i] ?? '' }))
-  })
+  const out: Syl[] = []
+  for (const t of toks) {
+    if (typeof t === 'string' || !t[1].trim()) continue
+    const zy = t[2].trim().split(/\s+/), last = out[out.length - 1]
+    let py = t[1].trim().split(/\s+/)
+    if (py[0] === 'r' && py.length === 1 && last) { out[out.length - 1] = { ch: last.ch + t[0], py: last.py + 'r', zy: last.zy + t[2].trim() }; continue }
+    if (py.length === 1 && zy.length > 1) { const read = zy.map(zhuyinToPinyin); if (read.every((p) => p !== null)) py = read }
+    if (py.length === 1) out.push({ ch: t[0], py: py[0]!, zy: t[2].trim() })
+    else py.forEach((p, i) => out.push({ ch: i ? '' : t[0], py: p, zy: zy[i] ?? '' }))
+  }
+  return out
 }
 
 /* ---------- tone pairs ---------- */
@@ -141,6 +150,14 @@ export const joinZhuyin = (base: string, tone: Tone) => (tone === 5 ? '˙' + bas
 export function zhuyinToPinyin(z: string): string | null {
   const [b, t] = splitZhuyin(z), p = FROM_ZHUYIN.get(b)
   return p ? markTone(p, t) : null
+}
+
+/** What a logged answer was about: a syllable comes with its Pinyin, since some look like a single symbol (ㄔ). */
+export function zhuyinItem(key: string): { z: string; pinyin?: string } | { tone: Tone } {
+  if (key.startsWith('tone:')) return { tone: MARK_TONE[key.slice(5)] ?? 1 }
+  if (!key.startsWith('syl:')) return { z: key }
+  const z = key.slice(4), pinyin = zhuyinToPinyin(z)
+  return pinyin ? { z, pinyin } : { z }
 }
 
 /** Distinct syllables of the words, each with one word it occurs in. Syllables with a suffixed ㄦ are left out. */
@@ -265,31 +282,37 @@ export function eraseZhuyin(cur: string): string {
 export interface DictationItem { id: string; kind: 'word' | 'sentence'; lesson: string; toks: Tok[]; en: string | null }
 const MAX_SYLLABLES = 18
 
-/** Words and sentences she may hear: from unlocked lessons, with a recording, each text once. */
+/**
+ * Words and sentences she may hear: from unlocked lessons, with a recording, each text once. Words with several
+ * readings are left out, whether as printed variants or as "a/b": the recording may say all of them.
+ */
 export function dictationItems(lessons: readonly Lesson[], words: ReadonlyMap<string, Word>, unlocked: ReadonlySet<string>, hasAudio: (id: string) => boolean): DictationItem[] {
   const out = new Map<string, DictationItem>()
   const add = (x: DictationItem) => { const s = syllables(x.toks), k = s.map((y) => y.ch).join(''); if (s.length && s.length <= MAX_SYLLABLES && spoken(x.toks) && hasAudio(x.id) && !out.has(k)) out.set(k, x) }
   for (const l of lessons) {
     const lesson = `${l.vol}.${l.lesson}`
     if (!unlocked.has(lesson)) continue
-    for (const w of l.words) if (words.has(w.id) && new Set(w.forms.map((f) => syllables(f.toks).map((s) => s.py).join(' '))).size === 1) add({ id: w.id, kind: 'word', lesson, toks: w.forms[0]!.toks, en: w.en })
+    for (const w of l.words) if (words.has(w.id) && !w.py.includes('/') && new Set(w.forms.map((f) => syllables(f.toks).map((s) => s.py).join(' '))).size === 1) add({ id: w.id, kind: 'word', lesson, toks: w.forms[0]!.toks, en: w.en })
     for (const s of l.sentences) add({ id: s.id, kind: 'sentence', lesson, toks: s.toks, en: s.en })
   }
   return [...out.values()]
 }
 
+/** `sandhi`: right, but in another tone than the one written. */
 export interface SylCheck { ch: string; want: string; typed: string; result: 'exact' | 'tones' | 'no'; sandhi: boolean }
 
+/** Second readings in use in Taiwan that the material lists too; texts carry only the first. Character and base -> reading. */
+const ALSO: Readonly<Record<string, string>> = { 和he: 'hàn', 這zhe: 'zhèi', 那na: 'nèi', 哪na: 'něi' }
 /**
- * Readings that are right for a syllable in its place. 不 and 一 are written with their changed tone, but the tone
- * listed in dictionaries is no mistake; a 3rd tone before another one is written 3rd and heard as 2nd.
+ * Readings that are right for a syllable in its place, the written one first. 不 and 一 are written with their changed
+ * tone, but the tone listed in dictionaries is no mistake; a 3rd tone before another one is written 3rd and heard as 2nd.
  */
 export function acceptedReadings(s: readonly Syl[], i: number): string[] {
   const x = s[i]!, [b, t] = splitTone(x.py), next = s[i + 1] && splitTone(s[i + 1]!.py)[1]
   if (x.ch === '不' && b === 'bu') return [x.py, 'bù']
   if (x.ch === '一' && b === 'yi') return [x.py, 'yī']
-  if (t === 3 && next === 3) return [x.py, markTone(b, 2)]
-  return [x.py]
+  const also = ALSO[x.ch + b], all = also ? [x.py, also] : [x.py]
+  return t === 3 && next === 3 ? [...all, ...all.map((p) => markTone(splitTone(p)[0], 2))] : all
 }
 
 /** Split what she typed among the syllables so that as much as possible matches, and judge each one. */
@@ -300,7 +323,7 @@ export function checkPinyin(target: readonly Syl[], typed: string): { syls: SylC
     const typedSeg = seg.replace(/([1-5])r$/, 'r$1')
     const rs = acceptedReadings(target, i).map((r) => comparePinyin(typedSeg, [r]))
     const best = rs.includes('exact') ? 'exact' : rs.includes('tones') ? 'tones' : 'no'
-    return { result: best as SylCheck['result'], sandhi: best === 'exact' && rs[0] !== 'exact' }
+    return { result: best as SylCheck['result'], sandhi: best === 'exact' && rs[0] === 'tones' }
   }
   // cost[i][j]: cheapest way to explain the first j letters with the first i syllables
   const cost = Array.from({ length: n + 1 }, () => Array<number>(m + 1).fill(Infinity)), from = Array.from({ length: n + 1 }, () => Array<number>(m + 1).fill(0))
@@ -330,28 +353,33 @@ function distance(a: string, b: string): number {
 }
 
 /** "xue2 sheng1" -> "xué shēng", shown while she types. */
-export const pinyinPreview = (typed: string) => typed.replace(/u:|v/gi, 'ü').replace(/([a-zêü]+)([1-5])/gi, (all, b: string, d: string) => (SYLLABLES.has(b.toLowerCase()) ? markTone(b.toLowerCase(), +d as Tone) : all))
+export const pinyinPreview = (typed: string) => typed.replace(/u:|v/gi, 'ü').replace(/([a-zêü]+)([1-5])/gi, (all, b: string, d: string) => ([b, b.replace(/(.)r$/i, '$1')].some((x) => SYLLABLES.has(x.toLowerCase())) ? markTone(b.toLowerCase(), +d as Tone) : all))
 
 /* ---------- look-alike characters ---------- */
-export interface LookSet { id: string; chars: string[]; words: Map<string, Word[]> }
-export interface LookQuestion { set: LookSet; ch: string; word: Word; options: string[] }
+/** A word in the form that contains the character. */
+export interface LookWord { word: Word; form: WordForm }
+export interface LookSet { id: string; chars: string[]; words: Map<string, LookWord[]> }
+export interface LookQuestion extends LookWord { set: LookSet; ch: string; options: string[] }
 
 const BLANK = '□'
+/** A text without the character asked for: glosses can contain it. */
+export const blankText = (s: string, ch: string) => s.replaceAll(ch, BLANK)
 /** The word with its readings and one character left out. */
-export const blankToks = (w: Word, ch: string): Tok[] => (w.forms[0]?.toks ?? []).map((k) => (typeof k === 'string' ? k.replaceAll(ch, BLANK) : [k[0].replaceAll(ch, BLANK), k[1], k[2]]))
+export const blankToks = (f: WordForm, ch: string): Tok[] => f.toks.map((k) => (typeof k === 'string' ? blankText(k, ch) : [blankText(k[0], ch), k[1], k[2]]))
 
-const chars = (w: Word) => [...(w.forms[0]?.zh ?? w.zh)]
-/** Sets whose characters all occur in the given (unlocked) words. */
+/** The characters to choose from: not one that would make another form of the same word, since both would be right. */
+const choices = (set: readonly string[], ch: string, { word, form }: LookWord) => set.filter((o) => o === ch || !word.forms.some((f) => f.zh === form.zh.replaceAll(ch, o)))
+/** Sets whose characters all occur in the given (unlocked) words, in any of their forms. */
 export function lookalikeSets(sets: readonly LookalikeSet[], words: Iterable<Word>): LookSet[] {
-  const by = new Map<string, Word[]>()
-  for (const w of words) for (const c of new Set(chars(w))) by.set(c, [...(by.get(c) ?? []), w])
+  const by = new Map<string, LookWord[]>()
+  for (const word of words) for (const form of word.forms) for (const c of new Set(form.zh)) by.set(c, [...(by.get(c) ?? []), { word, form }])
   const out = new Map<string, LookSet>()
   for (const s of sets) {
     const cs = [...new Set(s.chars)]
-    if (cs.length < 2 || !cs.every((c) => by.has(c))) continue
     // Words that show the answer elsewhere, or a second character of the set, give too much away; use them only if nothing else exists.
-    const best = (c: string) => { const all = by.get(c)!, clean = all.filter((w) => chars(w).filter((x) => cs.includes(x)).length === 1); return clean.length ? clean : all }
-    out.set([...cs].sort().join(''), { id: [...cs].sort().join(''), chars: cs, words: new Map(cs.map((c) => [c, best(c)])) })
+    const best = (c: string) => { const all = (by.get(c) ?? []).filter((w) => choices(cs, c, w).length > 1), clean = all.filter((w) => [...w.form.zh].filter((x) => cs.includes(x)).length === 1); return clean.length ? clean : all }
+    const found = new Map(cs.map((c) => [c, best(c)])), id = [...cs].sort().join('')
+    if (cs.length > 1 && cs.every((c) => found.get(c)!.length)) out.set(id, { id, chars: cs, words: found })
   }
   return [...out.values()]
 }
@@ -364,6 +392,6 @@ export function nextLookalike(sets: readonly LookSet[], tally: Tallies, asked: r
   // With a single set the answer may repeat; otherwise it would simply alternate.
   const all = open.flatMap((set) => set.chars.map((ch) => ({ set, ch }))).filter((x) => sets.length === 1 || x.ch !== last?.ch)
   const { set, ch } = pickWeighted(all, (x) => need(tally.get(x.ch)) / x.set.chars.length / (1 + count((q) => q.set.id === x.set.id)) / (1 + 2 * count((q) => q.ch === x.ch)), rand)
-  const word = pickWeighted(set.words.get(ch)!, (w) => 1 / (1 + 4 * count((q) => q.word.id === w.id)), rand)
-  return { set, ch, word, options: shuffle(set.chars, rand) }
+  const w = pickWeighted(set.words.get(ch)!, (x) => 1 / (1 + 4 * count((q) => q.word.id === x.word.id)), rand)
+  return { ...w, set, ch, options: shuffle(choices(set.chars, ch, w), rand) }
 }

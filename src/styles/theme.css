@@ -125,6 +125,8 @@
   --zhuyin-xl: 64px;
   --zhuyin-key: 56px;
   --zhuyin-key-text: 24px;
+  --zhuyin-key-gap: var(--space-2);
+  --zhuyin-key-columns: 7; /* on a narrow screen: 42 keys in 6 rows */
   --choice-min: 150px;
   --look-detail: 130px;
 
@@ -170,5 +172,5 @@
 }
 
 @media (max-width: 640px) {
-  :root { --voice-model-width: 10px; --chart-height: clamp(130px, 19dvh, 220px); --page-pad: 16px; --text-xl: 24px; --button-pad: 14px; --seg-pad: 8px; --seg-text: var(--text-s); --zh-xl: 48px; --glyph-l: 104px; --glyph-xl: 148px; --zhuyin-xl: 52px; --zhuyin-key-text: 20px; }
+  :root { --voice-model-width: 10px; --chart-height: clamp(130px, 19dvh, 220px); --page-pad: 16px; --text-xl: 24px; --button-pad: 14px; --seg-pad: 8px; --seg-text: var(--text-s); --zh-xl: 48px; --glyph-l: 104px; --glyph-xl: 148px; --zhuyin-xl: 52px; --zhuyin-key: 44px; --zhuyin-key-gap: var(--space-1); }
 }

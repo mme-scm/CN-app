@@ -303,6 +303,7 @@ export const STRINGS = {
   'progress.tones': 'Tones most mixed up',
   'progress.zhuyin': 'Zhuyin most mixed up',
   'progress.neutral': 'neutral',
+  'progress.neutralTone': 'Neutral tone',
 
   // rework
   'rework.title': 'Rework',
@@ -436,7 +437,7 @@ export const STRINGS = {
 
   // zhuyin trainer
   'help.zhuyin.syllables': 'Syllables come from unlocked lessons, once their symbols have been practised.',
-  'help.zhuyin.keyboard': 'The standard layout in Taiwan. A connected keyboard works by key position.',
+  'help.zhuyin.keyboard': 'The standard layout in Taiwan; in dictionary order on a narrow screen. A connected keyboard works by key position.',
   'help.zhuyin.tones': 'The 1st tone has no mark. The dot of the neutral tone stands before the syllable.',
 
   // dictation

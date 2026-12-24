@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { zhuyinItem } from '../core/drills'
 import type { DayStat } from '../core/state'
 import { day, settings, state } from '../core/store'
 import { DAY, dayLabel, minutes } from '../core/time'
@@ -58,7 +59,7 @@ export function Progress() {
         </Section>
       )}
       <MixUps title={t('progress.tones')} data={s.tones} name={tones} />
-      <MixUps title={t('progress.zhuyin')} data={s.zhuyin} name={(k) => k} />
+      <MixUps title={t('progress.zhuyin')} data={s.zhuyin} name={zhuyin} />
     </Page>
   )
 }
@@ -82,6 +83,13 @@ function Periods({ label, cols }: { label: string; cols: { name: string; stat: D
 
 /** "2-3" as "2 – 3"; the neutral tone by name. */
 const tones = (key: string) => key.split('-').map((x) => (x === '5' ? t('progress.neutral') : x)).join(' – ')
+
+/** A syllable with its Pinyin, a tone mark by the name of the tone. */
+function zhuyin(key: string): string {
+  const x = zhuyinItem(key)
+  if ('tone' in x) return x.tone === 5 ? t('progress.neutralTone') : t('tones.tone', { n: x.tone })
+  return x.pinyin ? `${x.z} ${x.pinyin}` : x.z
+}
 
 function MixUps({ title, data, name }: { title: string; data: Map<string, { n: number; ok: number }>; name: (key: string) => string }) {
   const worst = [...data].filter(([, x]) => x.n >= ENOUGH && x.ok < x.n).sort(([, a], [, b]) => a.ok / a.n - b.ok / b.n || b.n - a.n).slice(0, 5)

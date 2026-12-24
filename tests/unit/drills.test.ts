@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  acceptedReadings, blankToks, checkPinyin, confusable, contrastWord, dictationItems, drillTally, eraseZhuyin, isSyllable, joinZhuyin, learnQuestions, lookalikeSets, markOptions, need, nextLookalike, nextTone, pinyinPreview, readable, sample, samePattern, seeded,
-  splitZhuyin, syllableDistractors, syllables, symbolDistractors, toneItems, tonePattern, typeZhuyin, Z_PINYIN, zhuyinQuestions, zhuyinReady, zhuyinSyllables, zhuyinToPinyin, type LookQuestion, type Tally, type ToneItem,
+  acceptedReadings, blankText, blankToks, checkPinyin, confusable, contrastWord, dictationItems, drillTally, eraseZhuyin, isSyllable, joinZhuyin, learnQuestions, lookalikeSets, markOptions, need, nextLookalike, nextTone, pinyinPreview, readable, sample, samePattern, seeded,
+  splitZhuyin, syllableDistractors, syllables, symbolDistractors, toneItems, tonePattern, typeZhuyin, Z_PINYIN, zhuyinItem, zhuyinQuestions, zhuyinReady, zhuyinSyllables, zhuyinToPinyin, type LookQuestion, type Tally, type ToneItem,
 } from '../../src/core/drills'
 import { eventId } from '../../src/core/log'
-import type { Lesson, LogEvent, Word } from '../../src/core/types'
+import type { Lesson, LogEvent, Tok, Word } from '../../src/core/types'
 import { ZHUYIN_FINALS, ZHUYIN_GROUPS, ZHUYIN_KEYS, ZHUYIN_SPELLINGS, ZHUYIN_SYMBOLS, ZHUYIN_TONES } from '../../src/data/zhuyin'
 import { makeLibrary, toks } from '../fixtures/library'
 import { MOE_SYLLABLES } from '../fixtures/syllables'
@@ -184,6 +184,12 @@ describe('Zhuyin drills', () => {
     expect(q).toHaveLength(8)
     for (const z of tally.keys()) expect(q.filter((x) => x.item === z).map((x) => x.kind).sort()).toEqual(['find', 'read'])
   })
+  it('names what a logged answer was about: symbol, syllable with its Pinyin, or tone', () => {
+    expect(zhuyinItem('ㄔ')).toEqual({ z: 'ㄔ' })
+    expect(zhuyinItem('syl:ㄔ')).toEqual({ z: 'ㄔ', pinyin: 'chī' }); expect(zhuyinItem('syl:˙ㄗ')).toEqual({ z: '˙ㄗ', pinyin: 'zi' })
+    expect(['tone:ˉ', 'tone:ˊ', 'tone:ˇ', 'tone:ˋ', 'tone:˙'].map(zhuyinItem)).toEqual([1, 2, 3, 4, 5].map((tone) => ({ tone })))
+    expect(zhuyinItem('syl:ㄅㄅ')).toEqual({ z: 'ㄅㄅ' })
+  })
   it('on-screen keyboard: tone marks replace each other, the dot goes in front, erase takes the mark first', () => {
     const type = (keys: string) => [...keys].reduce(typeZhuyin, '')
     expect(type('ㄒㄩㄝˊ')).toBe('ㄒㄩㄝˊ'); expect(type('ㄒㄩˊㄝ')).toBe('ㄒㄩㄝˊ'); expect(type('ㄗ˙')).toBe('˙ㄗ'); expect(type('ㄗˊˇ')).toBe('ㄗˇ'); expect(type('ㄗˊˊ')).toBe('ㄗ'); expect(type('ˊ')).toBe('')
@@ -214,6 +220,42 @@ describe('dictation', () => {
     expect(checkPinyin(syl('女', 'nǚ'), 'nv3').ok).toBe(true); expect(checkPinyin(syl('女', 'nǚ'), 'nu:3').ok).toBe(true); expect(checkPinyin(syl('竹子', 'zhú zi'), 'zhu2 zi0').ok).toBe(true)
     expect(checkPinyin([{ ch: '玩兒', py: 'wánr', zy: 'ㄨㄢˊㄦ' }], 'wan2r').ok).toBe(true)
   })
+  it('a suffixed 兒 belongs to the syllable before it: one syllable, the tone number before or after the r', () => {
+    const bird: Tok[] = [['鳥', 'niǎo', 'ㄋㄧㄠˇ'], ['兒', 'r', 'ㄦ'], ['飛', 'fēi', 'ㄈㄟ'], '。'], s = syllables(bird)
+    expect(s).toEqual([{ ch: '鳥兒', py: 'niǎor', zy: 'ㄋㄧㄠˇㄦ' }, { ch: '飛', py: 'fēi', zy: 'ㄈㄟ' }])
+    for (const typed of ['niaor3 fei1', 'niaor3fei1', 'niao3r fei1', 'niao3 r fei1', 'niǎor fēi', 'niǎorfēi']) expect([typed, checkPinyin(s, typed).ok]).toEqual([typed, true])
+    expect(checkPinyin(s, 'niaor2 fei1').syls.map((x) => x.result)).toEqual(['tones', 'exact'])
+    expect(checkPinyin(s, 'niao3 fei1').syls.map((x) => x.result)).toEqual(['no', 'exact'])
+    // Its 3rd tone is heard as a 2nd before the next 3rd tone.
+    expect(checkPinyin(syllables([bird[0]!, bird[1]!, ['水', 'shuǐ', 'ㄕㄨㄟˇ']]), 'niaor2 shui3').ok).toBe(true)
+    // 兒 with a tone of its own stays a syllable, and nothing comes before a leading r.
+    expect(syl('花兒', 'huā ér').map((x) => x.py)).toEqual(['huā', 'ér']); expect(checkPinyin(syl('蛾兒子', 'é ér zi'), 'eer2zi').syls.map((x) => x.result)).toEqual(['tones', 'exact', 'exact'])
+    expect(syllables([['兒', 'r', 'ㄦ']])).toHaveLength(1)
+    expect(pinyinPreview('niaor3 fei1')).toBe('niǎor fēi')
+  })
+  it('a number written as one token has as many syllables as its Zhuyin', () => {
+    const s = syllables([['樹', 'shù', 'ㄕㄨˋ'], ['205', 'Èrlíngwǔ', 'ㄦˋ ㄌㄧㄥˊ ㄨˇ']])
+    expect(s.map((x) => [x.ch, x.py, x.zy])).toEqual([['樹', 'shù', 'ㄕㄨˋ'], ['205', 'èr', 'ㄦˋ'], ['', 'líng', 'ㄌㄧㄥˊ'], ['', 'wǔ', 'ㄨˇ']])
+    for (const typed of ['shu4 er4 ling2 wu3', 'shu4er4ling2wu3', 'shùèrlíngwǔ']) expect(checkPinyin(s, typed).ok).toBe(true)
+    // Zhuyin that cannot be read back leaves the token as it is.
+    expect(syllables([['X', 'xyz', 'ㄅ ㄅ']]).map((x) => x.py)).toEqual(['xyz'])
+  })
+  it.each([
+    ['和', 'hé', 'han4'], ['這', 'zhè', 'zhei4'], ['那', 'nà', 'nei4'], ['哪', 'nǎ', 'nei3'],
+  ])('accepts the second reading in Taiwan: %s as %s or %s', (zh, py, other) => {
+    const c = checkPinyin(syl(zh, py), other)
+    expect(c.ok).toBe(true); expect(c.syls.some((s) => s.sandhi)).toBe(false) // the help text about tones does not belong here
+    expect(checkPinyin(syl(zh, py), py).ok).toBe(true)
+  })
+  it('the second reading needs its own tone', () => {
+    expect(checkPinyin(syl('羊和牛', 'yáng hé niú'), 'yang2 han2 niu2').syls.map((s) => s.result)).toEqual(['exact', 'tones', 'exact'])
+    expect(checkPinyin(syl('河', 'hé'), 'han4').ok).toBe(false)
+    expect(checkPinyin(syl('哪裡', 'nǎ lǐ'), 'na2 li3').syls.map((s) => [s.result, s.sandhi])).toEqual([['exact', true], ['exact', false]])
+  })
+  it('leaves out words the list gives with two readings: the recording may say both', () => {
+    const two = word('貝殼', 'bèi ké', { py: 'bèiké/bèiqiào' }), one = word('沙漠', 'shā mò'), lesson = { ...lessons[0]!, words: [two, one], sentences: [] }
+    expect(dictationItems([lesson], new Map([two, one].map((w) => [w.id, w])), new Set(['1.1']), () => true).map((i) => i.id)).toEqual([one.id])
+  })
   it('previews numbers as marks', () => { expect(pinyinPreview('xi1niu2 lv4')).toBe('xīniú lǜ'); expect(pinyinPreview('zi5 qq3')).toBe('zi qq3') })
   it('takes material from unlocked lessons only, with a recording, each text once', () => {
     const map = new Map(words.map((w) => [w.id, w]))
@@ -243,7 +285,29 @@ describe('look-alikes', () => {
     for (let seed = 0; seed < 100; seed++) for (const q of run(use, tally, 12, seed)) count.set(q.ch, (count.get(q.ch) ?? 0) + 1)
     expect(count.get('士')!).toBeGreaterThan(1.3 * count.get('土')!); expect(count.get('土')!).toBeGreaterThan(100)
   })
-  it('blanks the character and keeps the readings', () => { expect(blankToks(word('士兵', 'shì bīng'), '士')).toEqual([['□', 'shì', 'ㄕˋ'], ['兵', 'bīng', 'ㄅㄧㄥ']]) })
+  it('blanks the character and keeps the readings', () => { expect(blankToks(word('士兵', 'shì bīng').forms[0]!, '士')).toEqual([['□', 'shì', 'ㄕˋ'], ['兵', 'bīng', 'ㄅㄧㄥ']]) })
+  it('blanks the character in the gloss too', () => { expect(blankText('soldier (M: 名/士 shì)', '士')).toBe('soldier (M: 名/□ shì)') })
+
+  const peak: Word = { ...word('山峰', 'shān fēng'), forms: [{ zh: '山峰', toks: toks('山峰', 'shān fēng') }, { zh: '山峯', toks: toks('山峯', 'shān fēng') }] }, bee = word('蜜蜂', 'mì fēng'), edge = word('刀鋒', 'dāo fēng')
+  it('finds characters that occur only in a second form, and asks for them in that form', () => {
+    const use = lookalikeSets([{ chars: ['峯', '蜂'], lesson: 1 }], [peak, bee])
+    expect(use).toHaveLength(1)
+    const q = run(use, new Map(), 12, 1).find((x) => x.ch === '峯')!
+    expect(q.word.id).toBe(peak.id); expect(q.form.zh).toBe('山峯'); expect(blankToks(q.form, q.ch)[1]).toEqual(['□', 'fēng', 'ㄈㄥ'])
+  })
+  it('never offers two characters that both write the same word', () => {
+    const use = lookalikeSets([{ chars: ['峰', '峯', '蜂', '鋒'], lesson: 1 }], [peak, bee, edge])
+    const seen = new Set<string>()
+    for (let seed = 0; seed < 30; seed++) for (const q of run(use, new Map(), 12, seed)) {
+      seen.add(q.ch); expect(q.options).toContain(q.ch); expect(new Set(q.options).size).toBe(q.options.length)
+      if (q.ch === '峰') expect([...q.options].sort()).toEqual(['峰', '蜂', '鋒'].sort())
+      if (q.ch === '峯') expect([...q.options].sort()).toEqual(['峯', '蜂', '鋒'].sort())
+      if (q.ch === '蜂') expect(q.options).toHaveLength(4)
+    }
+    expect(seen.size).toBe(4)
+    // With nothing else to choose from there is no question.
+    expect(lookalikeSets([{ chars: ['峰', '峯'], lesson: 1 }], [peak])).toEqual([])
+  })
   it('counts results per activity', () => {
     const e = (act: 'dictation' | 'lookalike', item: string, ok: boolean) => ({ k: 'drill', act, item, ok, id: eventId(1), t: 1, tz: 0 }) as LogEvent
     expect([...drillTally([e('lookalike', '土', true), e('lookalike', '土', false), e('dictation', '土', true)], 'lookalike')]).toEqual([['土', { n: 2, ok: 1 }]])

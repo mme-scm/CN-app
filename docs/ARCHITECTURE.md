@@ -20,6 +20,7 @@ Static Preact app. No server. All study material comes at run time from a privat
 | `src/styles/theme.css` | every visual value |
 | `src/styles/app.css` | rules of the shared components; module rules go in `src/styles/<module>.css` |
 | `src/ui/kit.tsx` | shared components |
+| `src/ui/drill.tsx` | frame, timer and keys shared by the drills |
 | `src/data` | reference content written for the app, marked `source: 'agent'` |
 | `src/write` | stroke grading, writing pad, stroke animation |
 | `src/speech` | recorder, pitch tracking, contour drawing |

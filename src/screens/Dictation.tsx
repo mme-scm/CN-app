@@ -6,14 +6,17 @@ import { append, events } from '../core/log'
 import { eligible } from '../core/queue'
 import { deck, route, state } from '../core/store'
 import { t } from '../strings'
-import '../styles/drills.css'
+import { Drill, leave, useAdvance, useKeys, useTimer } from '../ui/drill'
 import { Actions, Button, Cluster, Field, FullScreen, Help, Notice, Page, PlayButton, Row, Rows, Section, Seg, Stack, Text, Zh } from '../ui/kit'
-import { Drill, leave, useAdvance, useKeys, useTimer } from './Tones'
 
 type Mode = 'type' | 'paper'
 type Material = 'both' | 'word' | 'sentence'
 const ROUND = 10
 const SLOW = 0.75
+/** Writing a sentence by hand takes minutes in which she does not touch the screen. */
+const PAPER_IDLE_MS = 300_000
+/** What she writes: characters, also those that are only part of a syllable (兒). */
+const written = (item: DictationItem) => item.toks.filter((k): k is [string, string, string] => typeof k !== 'string' && !!k[1].trim())
 
 /** dictation, dictation/3, dictation/1.3 or dictation/1/3 */
 function lessonArg(unlocked: string[]): string | null {
@@ -40,7 +43,7 @@ export function Dictation() {
   const form = useRef<HTMLFormElement>(null)
   const item = round[at]
   const running = !!item
-  useTimer('dictation', running)
+  useTimer('dictation', running, mode === 'paper' ? PAPER_IDLE_MS : undefined)
   useEffect(() => stop, [])
 
   const pool = items.filter((i) => (!lesson || i.lesson === lesson) && (material === 'both' || i.kind === material))
@@ -68,8 +71,8 @@ export function Dictation() {
   /** Her own marks: `got` lists the characters she got wrong. */
   const finishPaper = () => {
     if (!item) return
-    const s = syllables(item.toks), ok = marked.size === 0
-    void append({ k: 'drill', act: 'dictation', item: item.id, ok, ...(ok ? {} : { got: `paper:${[...marked].sort((a, b) => a - b).map((i) => s[i]!.ch).join('')}` }) })
+    const s = written(item), ok = marked.size === 0
+    void append({ k: 'drill', act: 'dictation', item: item.id, ok, ...(ok ? {} : { got: `paper:${[...marked].sort((a, b) => a - b).map((i) => s[i]![0]).join('')}` }) })
     setResults([...results, ok]); show(round, at + 1)
   }
   useKeys((e) => {
@@ -138,7 +141,7 @@ export function Dictation() {
           {check && <div class="syls">{check.syls.map((s, i) => <Checked key={i} s={s} zy={syls[i]!.zy} />)}</div>}
           {check?.extra && <Text small>{t('dictation.extra', { text: pinyinPreview(check.extra) })}</Text>}
           {check?.syls.some((s) => s.sandhi) && <Help k="help.dictation.sandhi" />}
-          {shown && <div class="syls">{syls.map((s, i) => <Button key={i} kind={marked.has(i) ? 'bad' : undefined} icon={marked.has(i) ? 'close' : undefined} pressed={marked.has(i)} onClick={() => toggle(i)}><Zh toks={[[s.ch, s.py, s.zy]]} size="l" zhuyin pinyin /></Button>)}</div>}
+          {shown && <div class="syls">{written(item).map((k, i) => <Button key={i} kind={marked.has(i) ? 'bad' : undefined} icon={marked.has(i) ? 'close' : undefined} pressed={marked.has(i)} onClick={() => toggle(i)}><Zh toks={[k]} size="l" zhuyin pinyin /></Button>)}</div>}
           {(check || shown) && item.en && <Text muted>{item.en}</Text>}
         </>
       }

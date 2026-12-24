@@ -38,11 +38,16 @@
 .compose > .symcard { align-self: end; }
 .symcards { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-5) var(--space-6); }
 
-/* Zhuyin keyboard */
-.zkeys { display: grid; gap: var(--space-2); }
-.zkeys > div { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: var(--space-2); }
-.zkeys > div > .btn { width: auto; min-width: 0; min-height: var(--zhuyin-key); padding: 0; font: var(--weight-normal) var(--zhuyin-key-text)/1 var(--font-zhuyin); }
-@media (max-width: 640px) { .zkeys, .zkeys > div { gap: var(--space-1); } }
+/* Zhuyin keyboard: filled column by column it is the standard one, whose columns run ㄅㄆㄇㄈ, ㄉㄊㄋㄌ, …
+   On a narrow screen the same keys run line by line, in dictionary order, with the tone marks and "erase" at the end. */
+.zkeys { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto); grid-auto-columns: minmax(0, 1fr); gap: var(--zhuyin-key-gap); }
+.zkeys > .erase { grid-row: 4; }
+.zkeys > div > .btn { width: 100%; min-width: 0; min-height: var(--zhuyin-key); padding: 0; font: var(--weight-normal) var(--zhuyin-key-text)/1 var(--font-zhuyin); }
+@media (max-width: 640px) {
+  .zkeys { grid-auto-flow: row; grid-template-rows: none; grid-template-columns: repeat(var(--zhuyin-key-columns), minmax(0, 1fr)); }
+  .zkeys > .mark { order: 1; }
+  .zkeys > .erase { order: 2; grid-row: auto; }
+}
 
 /* dictation: one column per syllable, with what was typed below it */
 .syls { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: var(--space-3) var(--space-2); }

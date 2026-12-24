@@ -6,9 +6,8 @@ import { eligible } from '../core/queue'
 import { deck, state } from '../core/store'
 import { ZHUYIN_FINALS, ZHUYIN_GROUPS, ZHUYIN_KEYS, ZHUYIN_SPELLINGS, ZHUYIN_TONES, type ZhuyinGroup } from '../data/zhuyin'
 import { t } from '../strings'
-import '../styles/drills.css'
+import { Drill, leave, ToneMark, useAdvance, useKeys, useTimer } from '../ui/drill'
 import { Actions, Bpmf, Button, Cluster, Field, FullScreen, Help, Page, Row, Rows, Section, Seg, Stack, Table, Text, Zh } from '../ui/kit'
-import { Drill, leave, ToneMark, useAdvance, useKeys, useTimer } from './Tones'
 
 const ROUND = 16
 /** A missed question comes back after this many others. */
@@ -224,16 +223,16 @@ function Round({ questions, typing, syls, again, onClose }: { questions: ZQuesti
   )
 }
 
+/** Keys column by column. The style sheet sets them as the standard keyboard, or on a narrow screen in dictionary order. */
+const COLUMNS = Array.from({ length: 11 }, (_, c) => [0, 1, 2, 3].flatMap((r) => ZHUYIN_KEYS.filter((k) => k.row === r)[c] ?? [])).flat()
 function Keyboard({ onKey, onErase }: { onKey: (z: string) => void; onErase: () => void }) {
   return (
-    <div class="zkeys">
-      {[0, 1, 2, 3].map((r) => (
-        <div key={r}>
-          {ZHUYIN_KEYS.filter((k) => k.row === r).map((k) => <Button key={k.z} label={k.z} onClick={() => onKey(k.z)}><span {...ZHUYIN}>{k.z}</span></Button>)}
-          {r === 3 && <Button icon="back" label={t('zhuyin.erase')} onClick={onErase} />}
-        </div>
-      ))}
+    <Stack gap="tight">
+      <div class="zkeys">
+        {COLUMNS.map(({ z }) => <div key={z} class={Z_PINYIN[z] ? undefined : 'mark'}><Button label={z} onClick={() => onKey(z)}><span {...ZHUYIN}>{z}</span></Button></div>)}
+        <div class="erase"><Button icon="back" label={t('zhuyin.erase')} onClick={onErase} /></div>
+      </div>
       <Help k="help.zhuyin.keyboard" />
-    </div>
+    </Stack>
   )
 }
