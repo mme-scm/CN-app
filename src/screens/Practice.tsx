@@ -1,15 +1,16 @@
 import { hasClip, library } from '../core/content'
 import { setAside } from '../core/queue'
-import { lessonKey, today } from '../core/state'
-import { state } from '../core/store'
-import { minutes, tzOffset } from '../core/time'
+import { lessonKey } from '../core/state'
+import { day, state } from '../core/store'
+import { minutes } from '../core/time'
 import type { Activity } from '../core/types'
 import { t } from '../strings'
 import { Button, Cluster, Help, Icon, Page, Row, Rows, Section, Stack, Text } from '../ui/kit'
 import { TextRows } from './LessonView'
 
 /** Route, activity, and what it needs recordings of. */
-const DRILLS: { to: string; act: Exclude<Activity, 'cards' | 'learn' | 'dialogue'>; audio?: 'words' | 'sentences' }[] = [
+const DRILLS: { to: string; act: Exclude<Activity, 'cards' | 'dialogue'>; audio?: 'words' | 'sentences' }[] = [
+  { to: 'learn', act: 'learn' },
   { to: 'shadow', act: 'shadow', audio: 'sentences' },
   { to: 'tones', act: 'tones', audio: 'words' },
   { to: 'zhuyin', act: 'zhuyin' },
@@ -18,8 +19,8 @@ const DRILLS: { to: string; act: Exclude<Activity, 'cards' | 'learn' | 'dialogue
 ]
 
 export function Practice() {
-  const s = state.value, now = Date.now()
-  const ms = s.days.get(today(s, now, tzOffset(now)))?.ms ?? {}
+  const s = state.value
+  const ms = s.days.get(day.value)?.ms ?? {}
   const open = library.value!.lessons.filter((l) => s.unlocked.has(lessonKey(l.vol, l.lesson)))
   const several = library.value!.lessons.some((l) => l.vol !== library.value!.lessons[0]!.vol)
   const spent = (a: Activity) => !!ms[a] && <Text small muted num>{t('practice.today', { n: minutes(ms[a]) })}</Text>

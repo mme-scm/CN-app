@@ -135,7 +135,7 @@ export function TextPlayer() {
                 aside={mode === 'hidden' && <Button kind="quiet" icon="eye" label={t('player.peek', { n: i + 1 })} pressed={!hidden} onClick={() => peek(s.id)} />}
               >
                 {spk && <Text small muted><Mixed text={spk} /></Text>}
-                {!hidden && <Zh toks={s.toks} {...(mode === 'hidden' ? {} : { zhuyin: mode !== 'zh', pinyin: mode === 'py' })} />}
+                {!hidden && <Zh toks={s.toks} {...(mode === 'hidden' ? {} : { zhuyin: mode === 'zy' || (mode === 'py' && settings.value.showZhuyin), pinyin: mode === 'py' })} />}
                 {english && en.map((x, k) => <Text key={k} muted><Mixed text={x} /></Text>)}
               </Row>
             )

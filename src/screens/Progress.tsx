@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
-import { today, type DayStat } from '../core/state'
-import { settings, state } from '../core/store'
-import { DAY, dayLabel, minutes, tzOffset } from '../core/time'
+import type { DayStat } from '../core/state'
+import { day, settings, state } from '../core/store'
+import { DAY, dayLabel, minutes } from '../core/time'
 import type { Activity } from '../core/types'
 import { t } from '../strings'
 import { Bar, Button, Cluster, Help, Mixed, Page, Panel, Row, Rows, Section, Table, Text } from '../ui/kit'
@@ -31,7 +31,7 @@ export function Progress() {
   const [all, setAll] = useState(false)
   if (s.days.size === 0) return <Page title={t('progress.title')}><Text muted>{t('progress.empty')}</Text><Help k="help.progress.empty" /></Page>
 
-  const now = Date.now(), d = today(s, now, tzOffset(now)), start = monday(d)
+  const d = day.value, start = monday(d)
   const week = (from: number) => add(Array.from({ length: 7 }, (_, i) => s.days.get(from + i)))
   const thisWeek = week(start)
   const days = Array.from({ length: d - start + 1 }, (_, i) => ({ name: start + i === d ? t('today.title') : dayLabel(start + i), stat: add([s.days.get(start + i)]) }))

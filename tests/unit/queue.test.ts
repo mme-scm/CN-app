@@ -1,6 +1,6 @@
 /** The daily plan, checked by simulated learners against rules restated here from docs/ARCHITECTURE.md and the brief. */
 import { describe, expect, it } from 'vitest'
-import { makePlan, newSession, noteShown, pick, setAside, skillsOf, writeGrade, type Deck, type SessionMemo } from '../../src/core/queue'
+import { makePlan, newSession, noteShown, pick, setAside, skillsOf, toWrite, twins, writeGrade, type Deck, type SessionMemo } from '../../src/core/queue'
 import type { Settings } from '../../src/core/settings'
 import { recall, replay, type State } from '../../src/core/state'
 import { studyDay } from '../../src/core/time'
@@ -11,7 +11,7 @@ const MIN = 60_000, H = 60 * MIN, DAY = 24 * H
 const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32 }
 type Rand = () => number
 const int = (r: Rand, a: number, b: number) => a + Math.floor(r() * (b - a + 1))
-const word = (lesson: number, order: number, o: Partial<Word> = {}): Word => ({ id: `1.${lesson}.${o.part ?? 1}.w${order}`, vol: 1, lesson, part: 1, order, group: 'main', write: false, zh: 'x', forms: [], py: '', pos: null, en: '', ex: [], verified: true, ...o })
+const word = (lesson: number, order: number, o: Partial<Word> = {}): Word => ({ id: `1.${lesson}.${o.part ?? 1}.w${order}`, vol: 1, lesson, part: 1, order, group: 'main', write: false, zh: `w${lesson}.${order}`, forms: [], py: '', pos: null, en: '', ex: [], verified: true, ...o })
 const course = (lessons: number, per: number, o: (i: number) => Partial<Word> = (i) => ({ write: i % 5 < 3 })) => Array.from({ length: lessons }, (_, l) => Array.from({ length: per }, (_, i) => word(l + 1, i + 1, { part: 1 + Math.floor((3 * i) / per), ...o(i) }))).flat()
 
 /* ---------- simulated learner ---------- */
@@ -55,7 +55,7 @@ function simulate(o: Sim): { log: LogEvent[]; days: DayLog[]; state: State } {
     const L: DayLog = { day: i, ms: 0, reviews: 0, newWords: 0, intro: { R: 0, L: 0, W: 0, C: 0 }, deferred: 0, end: 'away' }
     if (!o.away?.(i)) {
       let memo: SessionMemo = newSession()
-      const today = new Map<string, { card: CardId; ok: boolean }>(), started = new Set<string>()
+      const today = new Map<string, { card: CardId; ok: boolean }>(), alike = new Map<string, string>(), started = new Set<string>()
       for (let step = 0; ; step++) {
         const rule = (ok: unknown, what: string) => { if (!ok) throw new Error(`seed ${o.seed} day ${i} step ${step}: ${what}`) }
         rule(step < 3000, 'the session does not end')
@@ -71,7 +71,9 @@ function simulate(o: Sim): { log: LogEvent[]; days: DayLog[]; state: State } {
         rule(!old?.setAside, 'card was set aside')
         // One card per word per day; only a wrong answer brings the same card back.
         if (before) rule(p.kind === 'ask' && p.card === before.card && !before.ok, 'one card per word per day')
-        else if (p.kind === 'intro') rule(!old, 'introduced although known')
+        else rule((alike.get(w.zh) ?? w.id) === w.id, 'two entries written alike on one day')
+        alike.set(w.zh, w.id)
+        if (before) { /* checked above */ } else if (p.kind === 'intro') rule(!old, 'introduced although known')
         else if (!p.fresh) rule(old!.dueDay <= d, 'not due yet')
         // The time limit may be passed only to finish what was begun.
         rule(L.ms < lim.cardMinutes * MIN || (p.kind === 'ask' && (p.fresh || before?.ok === false)), 'started something after the time limit')
@@ -253,6 +255,65 @@ describe('order within a session', () => {
     const e = [...open(1), rev(T0, `R:${id}`, 4), rev(T0 + DAY, `L:${id}`, 1), rev(T0 + DAY + MIN, `L:${id}`, 3)]
     expect(ask(e, d, T0 + 20 * DAY)).toMatchObject({ kind: 'ask', card: `L:${id}` })
     expect(ask([...e, rev(T0 + 20 * DAY, `L:${id}`, 3)], d, T0 + 20 * DAY + MIN).kind).toBe('done')
+  })
+})
+
+describe('words the book lists more than once', () => {
+  const first = word(1, 1, { zh: '好', write: true, pos: 'Vs' }), again = word(2, 1, { zh: '好', write: true, pos: 'Adv' }), other = word(2, 2, { zh: '門', write: true })
+  const d = deckOf([first, again, other], { hasAudio: () => false })
+  const both = [ev(T0, { k: 'unlock', vol: 1, lesson: 1, on: true }), ev(T0 + 1, { k: 'unlock', vol: 1, lesson: 2, on: true })]
+  it('come up one at a time: one entry a day', () => {
+    const s = replay(both), p = makePlan(s, d, T0 + H, 0)
+    expect(p.fresh.map((f) => f.word.id)).toEqual([first.id, other.id])
+    const t = replay([...both, ev(T0 + 2, { k: 'review', card: `R:${first.id}`, g: 3, ms: 5000 })])
+    expect(makePlan(t, d, T0 + H, 0).fresh.map((f) => f.word.id)).toEqual([other.id])
+    expect(makePlan(t, d, T0 + DAY, 0).fresh.map((f) => f.word.id)).toContain(again.id)
+  })
+  it('keep every rule in simulation', { timeout: 60_000 }, () => {
+    const words = course(6, 40, (i) => ({ write: i % 5 < 3, zh: `w${i % 17}` }))
+    simulate({ seed: 5, days: 40, words, unlock: (i) => (i % 5 === 0 && i < 30 ? [i / 5 + 1] : []) })
+  })
+  it('are written once: by the entry with a Write card, or else the first one that is unlocked', () => {
+    const s = replay(both)
+    expect(skillsOf(first, s, d)).toContain('W'); expect(skillsOf(again, s, d)).not.toContain('W')
+    const second = replay([both[1]!])
+    expect(skillsOf(again, second, d)).toContain('W')
+    const begun = replay([...both, ev(T0 + 2, { k: 'review', card: `W:${again.id}`, g: 3, ms: 5000 })])
+    expect(skillsOf(again, begun, d)).toContain('W'); expect(skillsOf(first, begun, d)).not.toContain('W')
+  })
+  it('are told apart only when the other one can be asked too', () => {
+    expect(twins(first, replay(both), d).map((w) => w.id)).toEqual([again.id]); expect(twins(first, replay([both[0]!]), d)).toEqual([]); expect(twins(other, replay(both), d)).toEqual([])
+  })
+})
+
+describe('new words and the other skills of older ones', () => {
+  it('take turns also on a day full of reviews', () => {
+    const old = Array.from({ length: 30 }, (_, i) => word(1, i + 1)), due = Array.from({ length: 90 }, (_, i) => word(1, 100 + i)), fresh = Array.from({ length: 30 }, (_, i) => word(2, i + 1))
+    const d = deckOf([...old, ...due, ...fresh]), log = [ev(T0 - 60 * DAY, { k: 'unlock', vol: 1, lesson: 1, on: true }), ev(T0 - 60 * DAY, { k: 'unlock', vol: 1, lesson: 2, on: true }), ev(T0 - 60 * DAY, { k: 'set', key: 'cardMinutes', value: 90 })]
+    for (const w of old) log.push(ev(T0 - DAY, { k: 'review', card: `R:${w.id}`, g: 3, ms: 5000 }))
+    for (const w of due) for (const k of ['R', 'L'] as const) log.push(ev(T0 - 30 * DAY, { k: 'review', card: `${k}:${w.id}`, g: 3, ms: 5000 }))
+    const memo = newSession(), shown: string[] = []
+    let now = T0 + H
+    for (let i = 0; i < 400; i++) {
+      const p = pick(replay(log), d, memo, now, 0)
+      if (p.kind === 'done') break
+      noteShown(memo, p, now); now += 6000
+      if (p.kind === 'intro') shown.push(p.newWord ? 'new' : 'older'); else log.push(ev(now, { k: 'review', card: p.card, g: 3, ms: 6000 }))
+      if (shown.length === 16) break
+    }
+    expect(shown.length).toBe(16)
+    for (let i = 2; i <= 16; i += 2) expect(Math.abs(shown.slice(0, i).filter((x) => x === 'new').length - i / 2)).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('words for Learn to write', () => {
+  it('starts with the newest lesson and what was never written, then what was written longest ago', () => {
+    const a = word(1, 1, { write: true }), b = word(1, 2, { write: true }), c = word(2, 1, { write: true }), n = word(2, 2), d = deckOf([a, b, c, n])
+    const log = [ev(T0, { k: 'unlock', vol: 1, lesson: 1, on: true }), ev(T0, { k: 'unlock', vol: 1, lesson: 2, on: true })]
+    const ids = (x: Word[]) => x.map((w) => w.id)
+    expect(ids(toWrite(replay(log), d).fresh)).toEqual(ids([c, a, b]))
+    const t = toWrite(replay([...log, ev(T0 + 5, { k: 'drill', act: 'learn', item: c.id, ok: true }), ev(T0 + 9, { k: 'review', card: `W:${a.id}`, g: 3, ms: 1 })]), d)
+    expect(ids(t.fresh)).toEqual([b.id]); expect(ids(t.again)).toEqual(ids([c, a]))
   })
 })
 

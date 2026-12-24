@@ -50,6 +50,13 @@ describe('sentence with a blank', () => {
     expect(f(word(['犀牛'], ['a', 'b', 'c', 'd']))).toEqual({ sentence: 'd', form: '犀牛' })
     expect(f(word(['犀牛'], ['a', 'b', 'c', 'e', 'gone']))).toBeNull(); expect(f(word(['犀牛'], []))).toBeNull(); expect(f(undefined)).toBeNull()
   })
+  it('falls back to the shortest sentence of the lesson, but not where the word is part of a longer one', async () => {
+    const m = await load(), w = word(['牛'], ['gone']), longer = { ...word(['犀牛'], []), id: 'v' }
+    const s = [sent('a', '那隻犀牛在河邊。'), sent('b', '牛在河邊吃草呢。'), sent('c', '牛在吃草。'), sent('d', '牛！')]
+    m.library.value = { manifest: {} as never, lessons: [{ vol: 1, lesson: 1, title: { zh: '', en: '', toks: [] }, complete: true, words: [w, longer], sentences: s, texts: [], grammar: [] }], words: new Map([[w.id, w], [longer.id, longer]]), sentences: new Map(s.map((x) => [x.id, x])), strokes: new Map(), clips: new Map(), lookalikes: [] }
+    expect(m.clozeFor(w)).toEqual({ sentence: 'c', form: '牛' }); expect(m.clozeFor(longer)).toEqual({ sentence: 'a', form: '犀牛' })
+    expect(m.clozeFor({ ...w, lesson: 2 })).toBeNull()
+  })
   it('accepts any written form of the word', async () => {
     const f = await setup(sent('a', '這塊石頭很重。'))
     expect(f(word(['石塊', '石頭'], ['a']))).toEqual({ sentence: 'a', form: '石頭' })

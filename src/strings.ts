@@ -70,6 +70,7 @@ export const STRINGS = {
   'today.unlock': 'Unlock a lesson',
   'today.rework': 'Rework',
   'today.spent': '{n} of {max} min',
+  'today.toWrite': '{n} new',
   'today.left': '{n} min left',
   'today.backupFailed': 'Backup: {error}',
 
@@ -112,6 +113,7 @@ export const STRINGS = {
   'write.shape': 'Shape',
   'write.position': 'Position',
   'write.length': 'Length',
+  'write.nothing': 'No words to write',
   'write.noData': 'No stroke data',
 
   // setup
@@ -406,6 +408,7 @@ export const STRINGS = {
   'help.player.noAudio': 'There is no recording of this text yet. It can still be read.',
 
   // practice
+  'help.practice.learn': 'Write the words of the unlocked lessons: watch, trace, recall.',
   'help.practice.shadow': 'Hear a sentence, say it, compare the two.',
   'help.practice.dialogue': 'Listen sentence by sentence, with or without the text.',
   'help.practice.tones': 'Hear a word and choose its tones.',

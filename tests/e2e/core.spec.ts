@@ -29,7 +29,7 @@ const SCREENS = ['today', 'lessons', 'lesson/1/1', 'practice', 'progress', 'sett
 async function study(page: Page, taps: number) {
   await page.goto('./#/session')
   const next = page.getByRole('button', { name: STRINGS['session.next'], exact: true }), show = page.getByRole('button', { name: STRINGS['session.show'] }), good = page.getByRole('button', { name: STRINGS['session.knew'] })
-  for (let i = 0; i < taps; i++) { await expect(next.or(show)).toBeVisible(); if (await show.isVisible()) { await show.click(); await page.waitForTimeout(350); await good.click() } else await next.click() }
+  for (let i = 0; i < taps; i++) { await expect(next.or(show)).toBeVisible(); if (await show.isVisible()) { await show.click(); await page.waitForTimeout(350); await good.click() } else await next.click(); await page.waitForTimeout(330) }
 }
 
 test('connects with a valid token, unlocks a lesson and asks nobody but GitHub', async ({ page, context }) => {

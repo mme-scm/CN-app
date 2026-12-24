@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { play, playAll, stop } from '../core/audio'
 import { hasClip, library } from '../core/content'
 import { append } from '../core/log'
-import { newSession, noteShown, pick, writeGrade, type Pick } from '../core/queue'
+import { newSession, noteShown, pick, twins, writeGrade, type Pick } from '../core/queue'
 import { clozeFor, deck, go, settings, state, strokesOf, Timer } from '../core/store'
+import { today } from '../core/state'
 import { tzOffset } from '../core/time'
 import type { Grade, Word } from '../core/types'
 import { t } from '../strings'
@@ -15,6 +16,8 @@ import { Ink } from '../write/WritePad'
 import { choices } from '../core/cloze'
 
 const sentence = (id: string | undefined) => (id ? library.value?.sentences.get(id) : undefined)
+/** Minutes added by "more minutes". */
+const MORE = 10
 const autoplay = (id: string) => { if (settings.value.autoplay) void play(id) }
 
 export function Session() {
@@ -39,16 +42,21 @@ export function Session() {
     next()
   }
 
+  /** Ten minutes from now, also when more than the daily limit was used before. */
+  const more = () => { const spent = state.value.days.get(today(state.value, Date.now(), tzOffset()))?.ms.cards ?? 0; memo.overtimeMs = Math.max(memo.overtimeMs, spent - settings.value.cardMinutes * 60_000) + MORE * 60_000; next() }
+  // The second tap of a double tap must not answer or skip the card that has just appeared.
+  const guard = (e: Event) => { if (Date.now() - shownAt.current < 300) { e.stopPropagation(); e.preventDefault() } }
+
   const title = p.kind === 'done' ? null : <span class="muted">{t(`skill.${p.skill}`)}{p.kind === 'intro' && p.newWord ? ` · ${t('session.new')}` : ''}</span>
   return (
     <FullScreen title={title} onClose={() => go('today')}>
-      <div class={settings.value.leftHanded ? 'fill left' : 'fill'}>
-        {p.kind === 'done' && <Done why={p.why} onMore={() => { memo.overtimeMs += 10 * 60_000; next() }} />}
+      <div class={settings.value.leftHanded ? 'fill left' : 'fill'} onClickCapture={guard}>
+        {p.kind === 'done' && <Done why={p.why} onMore={more} />}
         {p.kind === 'intro' && (p.skill === 'W' ? <WriteIntro key={turn} word={p.word} onDone={next} /> : <Intro key={turn} word={p.word} onDone={next} />)}
         {p.kind === 'ask' && p.skill === 'R' && <Recall key={turn} word={p.word} audioFirst={false} onGrade={grade} />}
         {p.kind === 'ask' && p.skill === 'L' && <Recall key={turn} word={p.word} audioFirst onGrade={grade} />}
         {p.kind === 'ask' && p.skill === 'W' && <Write key={turn} word={p.word} onGrade={grade} />}
-        {p.kind === 'ask' && p.skill === 'C' && <FillIn key={turn} word={p.word} onGrade={grade} />}
+        {p.kind === 'ask' && p.skill === 'C' && <FillIn key={turn} word={p.word} onGrade={grade} onSkip={next} />}
       </div>
     </FullScreen>
   )
@@ -58,10 +66,12 @@ export function Session() {
 /** Reading, meaning and one example: the back of every card. */
 function Answer({ word, glyphs }: { word: Word; glyphs?: boolean }) {
   const ex = sentence(word.ex[0])
+  // The reading is part of the answer, also when readings are switched off elsewhere.
+  const bare = !settings.value.showZhuyin && !settings.value.showPinyin
   return (
     <Stack>
       {glyphs && <Glyphs text={word.zh} size="l" />}
-      <div class="cluster middle"><Zh toks={word.forms[0]!.toks} size="l" /><PlayButton id={word.id} /></div>
+      <div class="cluster middle"><Zh toks={word.forms[0]!.toks} size="l" {...(bare && { pinyin: true })} /><PlayButton id={word.id} /></div>
       {word.forms.length > 1 && <div class="cluster middle"><Text small muted>{t('lesson.also')}</Text>{word.forms.slice(1).map((f) => <Zh key={f.zh} toks={f.toks} size="s" />)}</div>}
       <p class="gloss">{word.pos && <span class="muted">{word.pos} </span>}{word.en}</p>
       {ex && <div class="example"><div class="cluster middle"><Zh toks={ex.toks} size="s" /><PlayButton id={ex.id} /></div>{ex.en && <Text small muted center>{ex.en}</Text>}</div>}
@@ -88,7 +98,7 @@ function WriteIntro({ word, onDone }: { word: Word; onDone: () => void }) {
 function Recall({ word, audioFirst, onGrade }: { word: Word; audioFirst: boolean; onGrade: (g: Grade) => void }) {
   const [open, setOpen] = useState(false)
   const armed = useRef(0)
-  useEffect(() => { if (audioFirst) void play(word.id) }, [])
+  useEffect(() => { if (audioFirst) autoplay(word.id) }, [])
   const show = () => { setOpen(true); armed.current = Date.now() + 300; if (!audioFirst) autoplay(word.id) }
   // A double tap on "Show answer" must not grade the card.
   const grade = (g: Grade) => { if (Date.now() >= armed.current) onGrade(g) }
@@ -96,8 +106,8 @@ function Recall({ word, audioFirst, onGrade }: { word: Word; audioFirst: boolean
     <div class="card">
       <div class="face">
         {audioFirst
-          ? open ? <Answer word={word} glyphs /> : <div class="cluster middle"><PlayButton id={word.id} big /><Button big label={t('common.slow')} onClick={() => void play(word.id, 0.75)}>{t('common.slow')}</Button></div>
-          : <><Glyphs text={word.zh} size="xl" />{open && <Answer word={word} />}</>}
+          ? open ? <Answer word={word} glyphs /> : <><div class="cluster middle"><PlayButton id={word.id} big /><Button big label={t('common.slow')} onClick={() => void play(word.id, 0.75)}>{t('common.slow')}</Button></div><Which word={word} /></>
+          : <><Glyphs text={word.zh} size="xl" />{open ? <Answer word={word} /> : <Which word={word} />}</>}
       </div>
       <Actions>
         {open
@@ -108,6 +118,12 @@ function Recall({ word, audioFirst, onGrade }: { word: Word; audioFirst: boolean
   )
 }
 
+/** Some words are listed again with another meaning. Then the question says which entry is meant. */
+function Which({ word }: { word: Word }) {
+  const [others] = useState(() => twins(word, state.value, deck.value))
+  return others.length > 0 && <Text muted>{[word.pos, t('common.lesson', { n: word.lesson })].filter(Boolean).join(' · ')}</Text>
+}
+
 /** Meaning and sound: what is known before writing. Without a recording the reading stands in for the sound. */
 function Prompt({ word, reading }: { word: Word; reading?: boolean }) {
   return <div class="cluster middle"><PlayButton id={word.id} />{(reading || !hasClip(word.id)) && <Reading word={word} />}<p class="gloss">{word.pos && <span class="muted">{word.pos} </span>}{word.en}</p></div>
@@ -116,10 +132,12 @@ const Reading = ({ word }: { word: Word }) => <Zh toks={word.forms[0]!.toks.map(
 
 function Write({ word, onGrade }: { word: Word; onGrade: (g: Grade, x: { miss: number; hint: boolean; reveal: boolean }) => void }) {
   const [r, setR] = useState<WordResult | null>(null)
-  useEffect(() => { if (hasClip(word.id)) void play(word.id) }, [])
+  useEffect(() => { if (hasClip(word.id)) autoplay(word.id) }, [])
   if (!r) return <div class="card"><Prompt word={word} /><WordWriter word={word.zh} onDone={setR} /></div>
   const g = writeGrade(r, settings.value.hardMaxMisses)
   const x = { miss: r.misses, hint: r.hint, reveal: r.reveal }
+  // For strokes the app rejected wrongly. Help she asked for is not a misreading, and many misses stay at least Hard.
+  const misread = !r.reveal && !r.asked && r.misses > 0
   const outcome = [r.reveal && t('session.revealed'), r.misses > 0 && t('session.misses', { n: r.misses }), !r.reveal && r.hint && t('session.hinted')].filter(Boolean).join(' · ') || t('session.clean')
   return (
     <div class="card">
@@ -131,12 +149,12 @@ function Write({ word, onGrade }: { word: Word; onGrade: (g: Grade, x: { miss: n
             <figure><figcaption class="help">{t('session.model')}</figcaption><Glyphs text={word.zh} size="l" /></figure>
           </div>
           <Answer word={word} />
-          {!r.reveal && r.misses > 0 && <Help k="help.session.misread" />}
+          {misread && <Help k="help.session.misread" />}
         </Stack>
       </div>
       <Actions>
-        {/* Recorded as Good with its misses, so rejected good strokes can be counted when tuning the tolerance. */}
-        {!r.reveal && r.misses > 0 && <Button big onClick={() => onGrade(3, x)}>{t('session.misread')}</Button>}
+        {/* Recorded with its misses, so rejected good strokes can be counted when tuning the tolerance. */}
+        {misread && <Button big onClick={() => onGrade(g === 1 ? 2 : 3, x)}>{t('session.misread')}</Button>}
         <Button big kind="primary" onClick={() => onGrade(g, x)}>{t('session.next')}</Button>
       </Actions>
     </div>
@@ -144,12 +162,12 @@ function Write({ word, onGrade }: { word: Word; onGrade: (g: Grade, x: { miss: n
 }
 
 /** A book sentence with one word missing; graded by the choice made. */
-function FillIn({ word, onGrade }: { word: Word; onGrade: (g: Grade) => void }) {
+function FillIn({ word, onGrade, onSkip }: { word: Word; onGrade: (g: Grade) => void; onSkip: () => void }) {
   const c = useMemo(() => clozeFor(word), [])
   const opts = useMemo(() => choices(word, c?.form ?? word.zh, deck.value.words, state.value), [])
   const [got, setGot] = useState<string | null>(null)
   const s = sentence(c?.sentence)
-  useEffect(() => { if (!s) onGrade(3) }, [])
+  useEffect(() => { if (!s) onSkip() }, [])
   if (!s || !c) return null
   const at = s.zh.indexOf(c.form)
   let pos = 0
@@ -176,7 +194,7 @@ function Done({ why, onMore }: { why: 'time' | 'empty' | 'locked'; onMore: () =>
     <div class="card">
       <div class="face"><h1>{why === 'time' ? t('session.timeUp') : why === 'empty' ? t('session.empty') : t('session.locked')}</h1></div>
       <Actions>
-        {why === 'time' && <Button big onClick={onMore}>{t('session.more', { n: 10 })}</Button>}
+        {why === 'time' && <Button big onClick={onMore}>{t('session.more', { n: MORE })}</Button>}
         <Button big kind="primary" onClick={() => go(why === 'locked' ? 'lessons' : 'today')}>{why === 'locked' ? t('today.unlock') : t('session.finish')}</Button>
       </Actions>
     </div>

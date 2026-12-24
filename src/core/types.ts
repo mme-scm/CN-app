@@ -95,7 +95,7 @@ export type EventBody =
   | { k: 'time'; act: Activity; ms: number; n?: number }
   | { k: 'tone'; clip: string; want: string; got: string }
   | { k: 'zhuyin'; item: string; ok: boolean }
-  | { k: 'drill'; act: 'dictation' | 'lookalike'; item: string; ok: boolean; got?: string }
+  | { k: 'drill'; act: 'dictation' | 'lookalike' | 'learn'; item: string; ok: boolean; got?: string }
   | { k: 'leech'; word: string; card: CardId; back: true }
 
 /** `id` sorts by time and is unique across devices. `t` is epoch ms, `tz` the UTC offset in minutes at that moment. */

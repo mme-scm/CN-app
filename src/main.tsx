@@ -3,13 +3,14 @@ import { App } from './app'
 import { autoBackup, loadRestoredIds } from './core/backup'
 import { loadLibrary, syncContent } from './core/content'
 import { loadLog } from './core/log'
-import { loadRepo, repo, startRouter } from './core/store'
+import { loadRepo, repo, startClock, startRouter } from './core/store'
 import { t } from './strings'
 import './styles/app.css'
 
 async function start() {
   startRouter()
   await Promise.all([loadLog(), loadLibrary(), loadRepo(), loadRestoredIds()])
+  startClock()
   render(<App />, document.getElementById('app')!)
   autoBackup(() => repo.value)
   if (repo.value) void syncContent(repo.value)

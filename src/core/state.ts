@@ -34,6 +34,8 @@ export interface State {
   days: Map<number, DayStat>
   tones: Map<string, { n: number; ok: number }>
   zhuyin: Map<string, { n: number; ok: number }>
+  /** word id -> when it was last practised in "Learn to write" */
+  practised: Map<string, number>
   /** recent answer times per skill, for the time budget */
   pace: Record<Skill, number[]>
 }
@@ -48,7 +50,7 @@ export function replay(events: LogEvent[]): State {
   let settings = DEFAULTS
   for (const e of events) if (e.k === 'set') settings = applySetting(settings, e.key, e.value)
 
-  const s: State = { settings, unlocked: new Set(), cards: new Map(), wordDay: new Map(), days: new Map(), tones: new Map(), zhuyin: new Map(), pace: { R: [], L: [], W: [], C: [] } }
+  const s: State = { settings, unlocked: new Set(), cards: new Map(), wordDay: new Map(), days: new Map(), tones: new Map(), zhuyin: new Map(), practised: new Map(), pace: { R: [], L: [], W: [], C: [] } }
   const day = (d: number) => { let x = s.days.get(d); if (!x) s.days.set(d, (x = emptyDay())); return x }
 
   for (const e of events) {
@@ -69,7 +71,8 @@ export function replay(events: LogEvent[]): State {
       case 'time': { const x = day(d); x.ms[e.act] = (x.ms[e.act] ?? 0) + e.ms; break }
       case 'tone': { bump(s.tones, e.want, e.want === e.got); break }
       case 'zhuyin': { bump(s.zhuyin, e.item, e.ok); break }
-      case 'set': case 'drill': break
+      case 'drill': { if (e.act === 'learn') s.practised.set(e.item, e.t); break }
+      case 'set': break
     }
   }
   return s
